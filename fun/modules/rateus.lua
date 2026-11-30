@@ -3,6 +3,8 @@ local timex = require("fun.libs.timex")
 local tablex = require("fun.libs.tablex")
 local saver = require("fun.modules.saver")
 local gamedata = require("fun.modules.gamedata")
+local target = require("fun.modules.target")
+local rustore_review = require("fun.modules.rustore_review")
 
 local logger = log.get_logger("fun.rateus")
 
@@ -32,12 +34,20 @@ local M = {
     },
     runtime = {
         ---@type fun(): number|nil
-        get_current_level = nil
+        get_current_level = nil,
+        --- System rate dialog: "review" - extension-review (Google Play / App Store), "rustore" - RuStore Review SDK.
+        --- Target parameter "rateus": { "provider": "..." }, default "review".
+        provider = "review"
     }
 }
 
+local PROVIDER_RUSTORE = "rustore"
+
 ---@return boolean @True if system window can be shown, false otherwise
 function M.can_show_system()
+    if M.runtime.provider == PROVIDER_RUSTORE then
+        return rustore_review.is_available()
+    end
     if (review and review.is_supported()) then
         return true
     end
@@ -130,7 +140,9 @@ end
 
 --- Shows system window
 function M.show_system()
-    if (review and review.is_supported()) then
+    if M.runtime.provider == PROVIDER_RUSTORE then
+        rustore_review.show()
+    elseif (review and review.is_supported()) then
         review.request_review()
     else
         logger:warn("Review is not supported on this platform")
@@ -147,6 +159,12 @@ end
 function M.fun_init()
     saver.bind_save_state("fun.rateus", M.state)
     M.config = gamedata.get_module_config("rateus", M.config)
+    if target.has_module("rateus") then
+        M.runtime.provider = target.get_module_parameter("rateus", "provider") or M.runtime.provider
+    end
+    if M.runtime.provider == PROVIDER_RUSTORE then
+        rustore_review.init()
+    end
 
     logger:info("Rateus module initialized")
     logger:info("Rateus state: " .. tablex.tostring(M.state))
