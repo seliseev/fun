@@ -56,6 +56,7 @@ local providers = {
     [M.IAP_PROVIDERS.GOOGLE_PLAY] = require("fun.modules.iap.defold"),
     [M.IAP_PROVIDERS.APP_STORE] = require("fun.modules.iap.defold"),
     [M.IAP_PROVIDERS.YANDEX_GAMES] = require("fun.modules.iap.yandex"),
+    [M.IAP_PROVIDERS.RUSTORE] = require("fun.modules.iap.rustore"),
 }
 
 local function validate_provider(provider)

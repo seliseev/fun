@@ -35,7 +35,8 @@ M.on_banner_paid = ads_events.on_banner_paid
 M.PROVIDERS = {
     DUMMY = "dummy",
     ADMOB = "admob",
-    YANDEX_GAMES = "yandex_games"
+    YANDEX_GAMES = "yandex_games",
+    YANDEX_MOBILE = "yandex_mobile",
 }
 
 M.current_provider = nil
@@ -47,6 +48,7 @@ local function get_provider_list()
         provider_list = {
             [M.PROVIDERS.ADMOB] = require("fun.modules.ads.admob"),
             [M.PROVIDERS.YANDEX_GAMES] = require("fun.modules.ads.yandexgames"),
+            [M.PROVIDERS.YANDEX_MOBILE] = require("fun.modules.ads.yandexmobile"),
             [M.PROVIDERS.DUMMY] = require("fun.modules.ads.dummy"),
         }
     end

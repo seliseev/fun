@@ -39,7 +39,16 @@ Vibration (`fun.modules.vibrate`) works through the optional
 Without it every vibrate call is a no-op.
 
 Store SDKs (admob, iap, firebase, facebook, gameanalytics, tenjin …) are needed only for
-the providers selected by the target. The Yandex Games integration (`fun.modules.yagames`: SDK init,
+the providers selected by the target.
+
+RuStore (Android): target sections `"iap": { "provider": "rustore", "non_consumable_products": [...] }`
+(`fun/modules/iap/rustore.lua`, Pay SDK) and `"rateus": { "provider": "rustore" }` (`fun/modules/rustore_review.lua`,
+Review SDK) need the library [seliseev/defold-rustore](https://github.com/seliseev/defold-rustore) plus the project
+setup from its README (own Android manifest, string resources with the console app id). Paid purchases are granted,
+saved, then acknowledged; not delivered ones are granted on the next launch.
+`"ads": { "provider": "yandex_mobile" }` (`fun/modules/ads/yandexmobile.lua`) works with
+[osov/defold-yandex-easy-monetization](https://github.com/osov/defold-yandex-easy-monetization) (Yandex Mobile Ads
+with mediation, incl. VK Ads/myTarget); its Google adapter needs `[yandex] app_id_android`. The Yandex Games integration (`fun.modules.yagames`: SDK init,
 cloud saves, pause/resume, language) runs only when the current target has a `"yagames": {}` section
 in `targets.json`.
 
