@@ -54,17 +54,14 @@ def b64url(data):
 
 def load_service_account(package):
     service = get_keychain_service(package)
-    value = secrets_common.get(service, KEY_ENV)
+    value = secrets_common.get(service, KEY_ENV).strip()
     if not value and os.path.isfile(KEY_FILE):
         secrets_common.legacy_file_warning(KEY_FILE, service)
         value = KEY_FILE
     if not value:
         sys.exit(f"Нет ключа сервисного аккаунта: ни {KEY_ENV} (путь к JSON или сам JSON), ни записи {service} "
                  f"в Связке ключей.\nПоложить: scripts/fun.sh secrets/keys set {service} --file <ключ>.json")
-    if not value.startswith("{"):
-        with open(os.path.expanduser(value), encoding="utf-8") as fh:
-            value = fh.read()
-    return json.loads(value)
+    return secrets_common.parse_json(value, service)
 
 
 def get_access_token(account):

@@ -54,8 +54,9 @@ def keychain_get(name):
             decoded = bytes.fromhex(value).decode("utf-8")
         except ValueError:
             return value
-        # hex - только если security закодировал не-ASCII (иначе это само значение из hex-символов)
-        if any(ord(c) > 127 for c in decoded):
+        # security отдаёт hex, если в значении есть не-ASCII или управляющие символы (перевод строки в JSON);
+        # значение из одних hex-символов без таких символов - само значение
+        if any(ord(c) > 126 or ord(c) < 32 for c in decoded):
             return decoded
     return value
 
@@ -103,6 +104,20 @@ def require(name, env=None, hint=""):
         sys.exit(f"Нет секрета {name}: нет ни {where}записи в Связке ключей.\n"
                  f"Положить: scripts/fun.sh secrets/keys set {name}" + (f"\n{hint}" if hint else ""))
     return value
+
+
+def parse_json(value, name):
+    """Секрет-JSON: сам JSON или путь к файлу с ним (только из переменной окружения). Значение в ошибки не попадает"""
+    if not value.lstrip().startswith("{"):
+        path = os.path.expanduser(value)
+        if len(path) > 1024 or not os.path.isfile(path):
+            sys.exit(f"{name}: значение не JSON и не путь к существующему файлу (само значение не показываю)")
+        with open(path, encoding="utf-8") as fh:
+            value = fh.read()
+    try:
+        return json.loads(value)
+    except ValueError:
+        sys.exit(f"{name}: значение не разбирается как JSON (само значение не показываю)")
 
 
 def legacy_file_warning(path, name):

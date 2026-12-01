@@ -81,10 +81,7 @@ def load_key(package):
     if not value:
         sys.exit("Нет ключа RuStore API: ни RUSTORE_KEY_ID + RUSTORE_PRIVATE_KEY, ни RUSTORE_KEY_JSON, "
                  f"ни записи {service} в Связке ключей.\nПоложить: scripts/fun.sh secrets/keys set {service}")
-    if not value.startswith("{"):
-        with open(os.path.expanduser(value), encoding="utf-8") as fh:
-            value = fh.read()
-    key = json.loads(value)
+    key = secrets_common.parse_json(value, service)
     if not key.get("keyId") or not key.get("privateKey"):
         sys.exit("В ключе RuStore нужны поля keyId и privateKey")
     return {"keyId": str(key["keyId"]).strip(), "privateKey": key["privateKey"].strip()}
