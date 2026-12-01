@@ -1,6 +1,6 @@
 # Материалы для сторов
 
-Как готовить и заливать всё, что видит игрок на странице игры в сторе. Пока описан только Google Play.
+Как готовить и заливать всё, что видит игрок на странице игры в сторе. Сторы: Google Play и RuStore.
 
 Всё, что меняет страницу в Play, — действие наружу: заливать только после подтверждения пользователя.
 Сначала запускать без `--apply`: скрипты только сверяют и ничего не меняют.
@@ -86,3 +86,75 @@ scripts/fun.sh store/gp_listing --apply --no-review     # если Play не о�
 Скрипты живут в FUN (`tools/store/`) и запускаются из корня проекта через `scripts/fun.sh` — той же версии,
 что FUN в `game.project` (см. `tools/README.md` в FUN). В проекте лежат только данные: `stores/googleplay/`
 и `gp-keys.json` (в `.gitignore`). Зависимости: python3 + `requests`, `openssl`.
+
+## RuStore
+
+RuStore Public API (https://www.rustore.ru/help/work-with-rustore-api/). Страница игры в RuStore меняется только
+вместе с версией: всё заливается в черновик версии и видно игрокам после его модерации. API работает, только когда
+у приложения уже есть активная версия — **первую публикацию делают в RuStore Консоли вручную**. Пакет — `[android]
+package` из `game.project`.
+
+```
+stores/rustore/
+  listing/ru-RU/title.txt              название, до 50 символов
+  listing/ru-RU/short_description.txt  краткое описание, до 80
+  listing/ru-RU/full_description.txt   полное описание, до 4000
+  whatsnew/whatsnew-ru-RU              «Что нового», до 5000
+  store.json                           appType (GAMES), categories (1-2: word, puzzle, casual, …), ageLegal (0+, 6+,
+                                       12+, 16+, 18+), icon (путь к PNG 512x512), screenshots (папка кадров)
+```
+
+Пути в `store.json` — от корня проекта, можно указать картинки Google Play. Кадры — `<номер>_<имя>.png`, 3–10 шт.,
+одной ориентации, 9:16 или 16:9, стороны 320–3840 px, до 5 МБ. Язык страницы один — русский.
+
+### Страница: `scripts/fun.sh store/rs_listing`
+
+```bash
+scripts/fun.sh store/rs_listing                        # сверка с черновиком (или активной версией)
+scripts/fun.sh store/rs_listing --apply                # залить отличающееся в черновик (создаст его при нужде)
+scripts/fun.sh store/rs_listing --apply --only texts   # только тексты и store.json (или icon, screenshots)
+```
+
+Картинки сравниваются по sha256 скачанных из RuStore файлов.
+
+### Версия: `scripts/fun.sh store/rs_release`
+
+```bash
+scripts/fun.sh store/rs_release --status                       # версии и статусы
+scripts/fun.sh store/rs_release --apk dist/<файл>.apk          # черновик: страница, «Что нового», APK
+scripts/fun.sh store/rs_release --apk dist/<файл>.apk --submit # + отправить на модерацию
+scripts/fun.sh store/rs_release --publish                      # опубликовать прошедшую модерацию версию
+```
+
+Черновик всегда собирается из локальных файлов: если в нём уже есть сборка, он удаляется и создаётся заново (новый
+черновик RuStore копирует поля активной версии). После модерации версия ждёт `--publish` (`--publish-type MANUAL`,
+по умолчанию) или публикуется сама (`INSTANTLY`). `--priority 0-5` — приоритет обновления. versionCode должен быть
+больше, чем у активной версии.
+
+### Покупки: `scripts/fun.sh store/rs_products`
+
+Каталог товаров RuStore API отдаёт только на чтение: скрипт сверяет товары игры (`assets/targets.json` →
+`rustore.iapservice.products` и `rustore.iap.non_consumable_products`, `assets/gamedata.json` → `iapservice.lots`)
+с консолью и печатает, что завести или исправить вручную (Монетизация → Товары): код, тип, название, описание,
+цену-ориентир в рублях (`usd_price` × `--rub-rate`, по умолчанию 90, вверх до …9 ₽). Код выхода 1, если чего-то
+не хватает.
+
+### Ключ RuStore API
+
+Создаёт владелец или администратор: RuStore Консоль → Компания (или приложение) → API RuStore → Создать ключ,
+с доступом к приложению и нужным методам (публикация, каталог товаров). Методы, добавленные в API позже, в старый
+ключ не попадают. Консоль один раз показывает приватный ключ (base64 PKCS#8) и ID ключа.
+
+Скрипты ищут ключ по порядку (`tools/store/rs_common.py в FUN`):
+
+1. `RUSTORE_KEY_ID` + `RUSTORE_PRIVATE_KEY` (так в CI);
+2. `RUSTORE_KEY_JSON` — путь к JSON или сам JSON `{"keyId": "...", "privateKey": "..."}`;
+3. `rustore-keys.json` в корне проекта — обязательно в `.gitignore`;
+4. Связка ключей macOS, запись `rustore:<пакет>` с тем же JSON.
+
+Хост — `public-api-m.rustore.ru` (`RUSTORE_API_HOST` — другой). Его сертификат выдан Russian Trusted Sub CA:
+сертификаты Минцифры лежат в `tools/store/certs/` и добавляются к стандартным только для запросов к RuStore
+(Sub CA действует до 06.03.2027 — потом обновить файл с https://gu-st.ru/content/lending/).
+
+Ключ не печатать, не коммитить и не просить.
+

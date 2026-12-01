@@ -5,7 +5,7 @@
 
 | Папка | Что внутри |
 |---|---|
-| `store/` | материалы для сторов и заливка в Google Play — `store/README.md` |
+| `store/` | материалы для сторов и заливка в Google Play и RuStore — `store/README.md` |
 
 ## Как пользоваться в проекте
 
