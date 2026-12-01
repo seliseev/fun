@@ -26,6 +26,7 @@ local ALL_MODULES = {
     {name = "sound", module = require("fun.modules.sound")},
     {name = "analytics", module = require("fun.modules.analytics.analytics")},
     {name = "rateus", module = require("fun.modules.rateus")},
+    {name = "appupdate", module = require("fun.modules.appupdate.appupdate")},
     {name = "firebase", module = require("fun.modules.firebase")},
     {name = "mmp", module = require("fun.modules.mmp")},
 }
