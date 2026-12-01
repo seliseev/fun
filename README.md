@@ -57,6 +57,10 @@ return to the game, the store offers a new version with its own dialog and downl
 calls `complete_update` (the store installs it and restarts the app). Optional `prompt_cooldown_hours` (24) and
 `check_cooldown_minutes` (60). RuStore needs `extension_rustore_appupdate` (defold-rustore 1.1.0+).
 
+MMP (`fun.modules.mmp`, Tenjin): `"mmp": { "tenjin": { "api_key": "...", "app_store": "other" } }` — `app_store` is
+`googleplay` (default), `amazon` or `other` (RuStore and other stores; purchases go to Tenjin without a Google Play
+receipt, i.e. unverified). Ad revenue (ILRD) is sent only for AdMob.
+
 ## Usage
 
 - Add `/fun/fun.collection` (via a collection proxy or directly) to the bootstrap collection.
