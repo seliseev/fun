@@ -71,15 +71,13 @@ scripts/fun.sh store/gp_listing --apply --no-review     # если Play не о�
 Сервисный аккаунт в Play Console (Users and permissions) с правом «Управление страницей приложения»; для покупок
 ещё «Просмотр информации о приложении» и «Просмотр финансовых данных». Права применяются не сразу.
 
-Скрипты ищут JSON-ключ по порядку (`tools/store/gp_common.py в FUN`):
+JSON-ключ — секрет `google-play:<пакет>` (правила — `secrets/README.md`): переменная
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (путь к JSON или сам JSON, так в CI), иначе Связка ключей macOS.
+Положить: `scripts/fun.sh secrets/keys set google-play:<пакет> --file <ключ>.json`, файл потом удалить.
+Старый `gp-keys.json` в корне проекта ещё читается — с предупреждением.
 
-1. `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` — путь к JSON или сам JSON (так же в CI);
-2. `gp-keys.json` в корне проекта — обязательно в `.gitignore`;
-3. Связка ключей macOS, запись `google-play:<пакет>` (команда добавления — в `tools/store/gp_common.py в FUN`).
-
-Ключ не печатать, не коммитить и не просить. В git worktree файла `gp-keys.json` нет — передать путь
-к файлу основного репозитория через переменную. Песочница агента может не видеть Связку ключей и файлы
-вне рабочей папки — тогда запускать скрипт без песочницы.
+Ключ не печатать, не коммитить и не просить. Песочница агента может не видеть Связку ключей —
+тогда запускать скрипт без песочницы.
 
 ### Подключение к проекту
 
@@ -145,12 +143,14 @@ scripts/fun.sh store/rs_release --publish                      # опублик�
 с доступом к приложению и нужным методам (публикация, каталог товаров). Методы, добавленные в API позже, в старый
 ключ не попадают. Консоль один раз показывает приватный ключ (base64 PKCS#8) и ID ключа.
 
-Скрипты ищут ключ по порядку (`tools/store/rs_common.py в FUN`):
+Ключ — секрет `rustore:<пакет>` (правила — `secrets/README.md`), по порядку:
 
 1. `RUSTORE_KEY_ID` + `RUSTORE_PRIVATE_KEY` (так в CI);
 2. `RUSTORE_KEY_JSON` — путь к JSON или сам JSON `{"keyId": "...", "privateKey": "..."}`;
-3. `rustore-keys.json` в корне проекта — обязательно в `.gitignore`;
-4. Связка ключей macOS, запись `rustore:<пакет>` с тем же JSON.
+3. Связка ключей macOS, запись `rustore:<пакет>` с тем же JSON:
+   `scripts/fun.sh secrets/keys set rustore:<пакет>` (ввести JSON) или `--file <файл>.json`.
+
+Старый `rustore-keys.json` в корне проекта ещё читается — с предупреждением.
 
 Хост — `public-api-m.rustore.ru` (`RUSTORE_API_HOST` — другой). Его сертификат выдан Russian Trusted Sub CA:
 сертификаты Минцифры лежат в `tools/store/certs/` и добавляются к стандартным только для запросов к RuStore

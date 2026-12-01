@@ -7,13 +7,12 @@
 
 Ключ API создаёт владелец или администратор в RuStore Консоли: Компания (или приложение) → API RuStore →
 Создать ключ, с доступом к приложению и методам публикации. Консоль один раз показывает приватный ключ
-(base64, PKCS#8) и даёт ID ключа. Скрипты ищут ключ по порядку:
+(base64, PKCS#8) и даёт ID ключа. Ключ - секрет rustore:<пакет> (правила - tools/secrets/README.md):
   1. переменные RUSTORE_KEY_ID и RUSTORE_PRIVATE_KEY (так в CI);
   2. переменная RUSTORE_KEY_JSON - путь к JSON или сам JSON {"keyId": "...", "privateKey": "..."};
-  3. файл rustore-keys.json в корне проекта (держать в .gitignore);
-  4. Связка ключей macOS, запись rustore:<пакет> с тем же JSON. Положить один раз:
-       security add-generic-password -U -s "rustore:<пакет>" -a "$USER" \\
-         -w '{"keyId": "<ID ключа>", "privateKey": "<приватный ключ>"}'
+  3. Связка ключей macOS, запись rustore:<пакет> с тем же JSON. Положить: scripts/fun.sh secrets/keys set rustore:<пакет>
+     (ввести JSON) или --file <файл>.json;
+  4. устаревшее: файл rustore-keys.json в корне проекта - работает, но с предупреждением.
 Ключ скрипты не печатают.
 
 Хост API - public-api-m.rustore.ru (RUSTORE_API_HOST - другой). Его сертификат выдан Russian Trusted Sub CA,
@@ -36,6 +35,9 @@ import textwrap
 import time
 
 import requests
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "secrets"))
+import secrets_common  # noqa: E402
 
 # Корень проекта игры: FUN_PROJECT_ROOT (ставит scripts/fun.sh) или текущая папка
 ROOT = os.path.abspath(os.environ.get("FUN_PROJECT_ROOT") or os.getcwd())
@@ -64,22 +66,6 @@ def get_package():
     sys.exit("Нет [android] package ни в stores/rustore.project, ни в game.project")
 
 
-def load_keychain_value(service):
-    """Значение из Связки ключей macOS или пустая строка. security печатает пароль в hex, если в нем не только ASCII."""
-    try:
-        result = subprocess.run(["security", "find-generic-password", "-s", service, "-w"],
-                                capture_output=True, text=True)
-    except FileNotFoundError:
-        return ""
-    value = result.stdout.strip() if result.returncode == 0 else ""
-    if value and not value.startswith("{"):
-        try:
-            value = bytes.fromhex(value).decode("utf-8")
-        except ValueError:
-            pass
-    return value
-
-
 def load_key(package):
     """{"keyId", "privateKey"}"""
     key_id = os.environ.get("RUSTORE_KEY_ID", "").strip()
@@ -87,16 +73,14 @@ def load_key(package):
     if key_id and private_key:
         return {"keyId": key_id, "privateKey": private_key}
 
-    value = os.environ.get("RUSTORE_KEY_JSON", "").strip()
-    if not value and os.path.isfile(KEY_FILE):
-        value = KEY_FILE
     service = f"rustore:{package}"
-    if not value:
-        value = load_keychain_value(service)
+    value = secrets_common.get(service, "RUSTORE_KEY_JSON")
+    if not value and os.path.isfile(KEY_FILE):
+        secrets_common.legacy_file_warning(KEY_FILE, service)
+        value = KEY_FILE
     if not value:
         sys.exit("Нет ключа RuStore API: ни RUSTORE_KEY_ID + RUSTORE_PRIVATE_KEY, ни RUSTORE_KEY_JSON, "
-                 f"ни {os.path.relpath(KEY_FILE, ROOT)}, ни записи {service} в Связке ключей "
-                 "(см. tools/store/rs_common.py в FUN)")
+                 f"ни записи {service} в Связке ключей.\nПоложить: scripts/fun.sh secrets/keys set {service}")
     if not value.startswith("{"):
         with open(os.path.expanduser(value), encoding="utf-8") as fh:
             value = fh.read()

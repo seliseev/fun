@@ -4,12 +4,10 @@
 
 Пакет приложения - [android] package из game.project (у скриптов можно переопределить через --package).
 
-Ключ сервисного аккаунта (JSON) скрипты ищут по порядку:
-  1. переменная GOOGLE_PLAY_SERVICE_ACCOUNT_JSON - путь к JSON-файлу или сам JSON (так же, как секрет в CI);
-  2. файл gp-keys.json в корне проекта (держать в .gitignore);
-  3. Связка ключей macOS, запись google-play:<пакет>. Положить туда один раз (файл ключа потом можно удалить):
-       security add-generic-password -U -s "google-play:<пакет>" -a "$USER" \\
-         -w "$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))))' key.json)"
+Ключ сервисного аккаунта (JSON) - секрет google-play:<пакет> (правила - tools/secrets/README.md):
+  1. переменная GOOGLE_PLAY_SERVICE_ACCOUNT_JSON - путь к JSON-файлу или сам JSON (так в CI);
+  2. Связка ключей macOS, запись google-play:<пакет>. Положить: scripts/fun.sh secrets/keys set google-play:<пакет> --file key.json
+  3. устаревшее: файл gp-keys.json в корне проекта - работает, но с предупреждением.
 Ключ скрипты не печатают.
 
 Зависимости: python3 + requests, подпись JWT - системный openssl.
@@ -25,6 +23,9 @@ import tempfile
 import time
 
 import requests
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "secrets"))
+import secrets_common  # noqa: E402
 
 # Корень проекта игры: FUN_PROJECT_ROOT (ставит scripts/fun.sh) или текущая папка
 ROOT = os.path.abspath(os.environ.get("FUN_PROJECT_ROOT") or os.getcwd())
@@ -51,32 +52,15 @@ def b64url(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def load_keychain_key(service):
-    """JSON-ключ из Связки ключей macOS или пустая строка. security печатает пароль в hex, если в нем не только ASCII."""
-    try:
-        result = subprocess.run(["security", "find-generic-password", "-s", service, "-w"],
-                                capture_output=True, text=True)
-    except FileNotFoundError:
-        return ""
-    value = result.stdout.strip() if result.returncode == 0 else ""
-    if value and not value.startswith("{"):
-        try:
-            value = bytes.fromhex(value).decode("utf-8")
-        except ValueError:
-            pass
-    return value
-
-
 def load_service_account(package):
-    value = os.environ.get(KEY_ENV, "").strip()
-    if not value and os.path.isfile(KEY_FILE):
-        value = KEY_FILE
     service = get_keychain_service(package)
+    value = secrets_common.get(service, KEY_ENV)
+    if not value and os.path.isfile(KEY_FILE):
+        secrets_common.legacy_file_warning(KEY_FILE, service)
+        value = KEY_FILE
     if not value:
-        value = load_keychain_key(service)
-    if not value:
-        sys.exit(f"Нет ключа сервисного аккаунта: ни {KEY_ENV} (путь к JSON или сам JSON), ни {KEY_FILE}, "
-                 f"ни записи {service} в Связке ключей (см. tools/store/gp_common.py в FUN)")
+        sys.exit(f"Нет ключа сервисного аккаунта: ни {KEY_ENV} (путь к JSON или сам JSON), ни записи {service} "
+                 f"в Связке ключей.\nПоложить: scripts/fun.sh secrets/keys set {service} --file <ключ>.json")
     if not value.startswith("{"):
         with open(os.path.expanduser(value), encoding="utf-8") as fh:
             value = fh.read()
