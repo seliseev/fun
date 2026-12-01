@@ -272,13 +272,16 @@ class RuStoreApi:
         sys.exit(f"Приложение {self.package} не найдено в RuStore Консоли (или у ключа нет к нему доступа)")
 
     def list_catalog(self, app_id, product_type):
+        """Товары каталога: body = {totalElementsCount, elementsCount, elements[], continuationToken}.
+        continuationToken приходит и на последней странице - останавливаемся по totalElementsCount / пустой странице."""
         params = {"productType": product_type, "limit": 500}
         products = []
         while True:
             body = self.request("GET", f"/public/applications/{app_id}/catalog/products", params=params) or {}
-            products += body.get("content") or body.get("products") or []
+            page = body.get("elements") or []
+            products += page
             token = body.get("continuationToken")
-            if not token:
+            if not page or not token or len(products) >= body.get("totalElementsCount", 0):
                 return products
             params["continuationToken"] = token
 
