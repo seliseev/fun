@@ -16,16 +16,21 @@ local M = {
     }
 }
 
+--- Сеть Tenjin для ILRD (event_ad_impression); nil - у провайдера нет сети в Tenjin, показ не отправляем
+--- (Yandex Mobile Ads, Yandex Games, dummy)
 local function provider_name_to_tenjin_name(provider_name)
     if provider_name == ads.PROVIDERS.ADMOB then
         return tenjin.AD_NETWORK_ADMOB
-    elseif provider_name == ads.PROVIDERS.YANDEX_GAMES then
-        return "unsupported"
-    elseif provider_name == ads.PROVIDERS.DUMMY then
-        return "unsupported"
     end
     return nil
 end
+
+--- "app_store" в target: googleplay (по умолчанию), amazon, other (RuStore и другие сторы)
+local APP_STORES = {
+    googleplay = "APP_STORE_GOOGLEPLAY",
+    amazon = "APP_STORE_AMAZON",
+    other = "APP_STORE_OTHER",
+}
 
 
 local function on_ad_paid(currency_code, value_micros, precision, ad_unit_id, response_id, mediation_adapter_class_name, ad_source_name)
@@ -33,6 +38,11 @@ local function on_ad_paid(currency_code, value_micros, precision, ad_unit_id, re
     local provider_name = ads_service.get_current_provider()
     if not provider_name then
         logger:error("Ads provider not initialized")
+        return
+    end
+
+    local network = provider_name_to_tenjin_name(provider_name)
+    if not network then
         return
     end
 
@@ -46,7 +56,7 @@ local function on_ad_paid(currency_code, value_micros, precision, ad_unit_id, re
         ad_source_name = ad_source_name,
     })
 
-    tenjin.event_ad_impression(provider_name_to_tenjin_name(provider_name), payload)
+    tenjin.event_ad_impression(network, payload)
 end
 
 --- Обработка события завершения покупки
@@ -66,6 +76,7 @@ local function on_purchase_purchased(transaction, error)
         return
     end
 
+    -- Без чека Google Play (RuStore и т.п.) Tenjin получает покупку непроверенной
     tenjin.transaction(transaction.product_id, lot.product.currency_code, 1, lot.product.price, transaction.original_json, transaction.signature)
 
 end
@@ -93,7 +104,12 @@ function M.fun_init()
     end
 
     tenjin.init(config.api_key)
-	tenjin.set_app_store(tenjin.APP_STORE_GOOGLEPLAY)
+	local app_store = APP_STORES[config.app_store or "googleplay"]
+	if not app_store then
+		logger:error("Unknown Tenjin app_store, using googleplay", { app_store = config.app_store })
+		app_store = APP_STORES.googleplay
+	end
+	tenjin.set_app_store(tenjin[app_store])
 	tenjin.connect()
 
     iap_events.on_purchase_purchased:subscribe(on_purchase_purchased)
