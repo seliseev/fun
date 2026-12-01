@@ -1,6 +1,8 @@
 """Общее для скриптов RuStore (rs_*.py): пакет, ключ API, токен, запросы к RuStore Public API, черновик версии.
 
 Запуск - из корня проекта игры через обёртку: scripts/fun.sh store/<скрипт> (см. tools/README.md в FUN).
+Пакет - [android] package из overlay stores/rustore.project (если стор собирается под своим пакетом),
+иначе из game.project; у скриптов можно переопределить через --package.
 Документация API: https://www.rustore.ru/help/work-with-rustore-api/
 
 Ключ API создаёт владелец или администратор в RuStore Консоли: Компания (или приложение) → API RuStore →
@@ -46,12 +48,20 @@ TOKEN_REFRESH_SECONDS = 600
 
 
 def get_package():
-    """[android] package из game.project"""
+    """[android] package сборки RuStore: из overlay stores/rustore.project, если он задаёт свой пакет,
+    иначе из game.project"""
     if not os.path.isfile(os.path.join(ROOT, "game.project")):
         sys.exit(f"Нет game.project в {ROOT}: запускайте из корня проекта (scripts/fun.sh)")
-    config = configparser.ConfigParser(strict=False, interpolation=None)
-    config.read(os.path.join(ROOT, "game.project"), encoding="utf-8")
-    return config.get("android", "package")
+    for name in (os.path.join("stores", "rustore.project"), "game.project"):
+        path = os.path.join(ROOT, name)
+        if not os.path.isfile(path):
+            continue
+        config = configparser.ConfigParser(strict=False, interpolation=None, inline_comment_prefixes=None)
+        config.read(path, encoding="utf-8")
+        package = config.get("android", "package", fallback="").strip()
+        if package:
+            return package
+    sys.exit("Нет [android] package ни в stores/rustore.project, ни в game.project")
 
 
 def load_keychain_value(service):
