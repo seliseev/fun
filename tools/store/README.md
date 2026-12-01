@@ -92,7 +92,7 @@ scripts/fun.sh store/gp_listing --apply --no-review     # если Play не о�
 RuStore Public API (https://www.rustore.ru/help/work-with-rustore-api/). Страница игры в RuStore меняется только
 вместе с версией: всё заливается в черновик версии и видно игрокам после его модерации. API работает, только когда
 у приложения уже есть активная версия — **первую публикацию делают в RuStore Консоли вручную**. Пакет — `[android]
-package` из `game.project`.
+package` из `stores/rustore.project` (если у сборки RuStore свой пакет), иначе из `game.project`.
 
 ```
 stores/rustore/
