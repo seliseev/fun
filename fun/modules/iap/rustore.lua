@@ -16,8 +16,12 @@
 --- (the game was closed before the acknowledgement) is never granted twice. On every launch get_purchases
 --- grants paid but not granted purchases and restores owned non-consumables (on_purchase_restored).
 
+local events = require("event.events")
+
 local log = require("fun.libs.log")
+local timex = require("fun.libs.timex")
 local tablex = require("fun.libs.tablex")
+local const = require("fun.const")
 
 local saver = require("fun.modules.saver")
 local target = require("fun.modules.target")
@@ -32,13 +36,18 @@ local ERROR_CODE_ALREADY_OWNED = 4000020
 
 local PRODUCT_TYPE_NON_CONSUMABLE = "NON_CONSUMABLE_PRODUCT"
 local STATUS_CONFIRMED = "CONFIRMED"
-local ACK_PENDING = "PENDING"
+local ACK_ACKNOWLEDGED = "ACKNOWLEDGED"
+--- Acknowledged ids are kept a while: a get_purchases answer requested before the acknowledgement may still
+--- report the purchase as PENDING
+local ACKNOWLEDGED_KEEP_SECONDS = 7 * 24 * 60 * 60
 
 ---@class fun.iap.provider.rustore: fun.iap.provider
 local M = {
     state = {
         ---@type table<string, boolean> purchase ids that were granted but not acknowledged yet
-        granted_purchases = {}
+        granted_purchases = {},
+        ---@type table<string, number> purchase id -> time of the acknowledgement
+        acknowledged_purchases = {}
     }
 }
 M.__index = M
@@ -108,6 +117,12 @@ local function make_transaction(product_id, state, purchase)
     }
 end
 
+---@param purchase_id string
+---@return boolean
+local function is_granted(purchase_id)
+    return M.state.granted_purchases[purchase_id] ~= nil or M.state.acknowledged_purchases[purchase_id] ~= nil
+end
+
 ---@param self fun.iap.provider.rustore
 ---@param product_id string
 ---@param product_type string|nil productType from the purchase, if known
@@ -127,6 +142,8 @@ local function acknowledge(purchase_id)
 end
 
 --- Grant a paid purchase (new or returned by get_purchases) and acknowledge it.
+--- Not acknowledged = not delivered yet (also UNKNOWN: granted_purchases protects from a second grant).
+--- A non-consumable delivered earlier (acknowledged) is only restored: no reward popup, no revenue.
 ---@param self fun.iap.provider.rustore
 ---@param purchase table @{purchaseId, productId, productType?, acknowledgementState?}
 ---@param is_restore boolean @true when the purchase comes from get_purchases
@@ -138,28 +155,19 @@ local function on_purchase_paid(self, purchase, is_restore)
         return
     end
 
-    local is_pending = purchase.acknowledgementState == nil or purchase.acknowledgementState == ACK_PENDING
+    local is_delivered = purchase.acknowledgementState == ACK_ACKNOWLEDGED or M.state.acknowledged_purchases[purchase_id] ~= nil
 
-    if is_non_consumable(self, product_id, purchase.productType) then
-        if is_restore then
+    if is_delivered then
+        if is_non_consumable(self, product_id, purchase.productType) then
             iap_events.on_purchase_restored:trigger(make_transaction(product_id, "restored", purchase))
-        else
-            iap_events.on_purchase_purchased:trigger(make_transaction(product_id, "purchased", purchase))
-            saver.save()
-        end
-        if is_pending then
-            acknowledge(purchase_id)
         end
         return
     end
 
-    if not is_pending then
-        return
-    end
-
-    if M.state.granted_purchases[purchase_id] then
+    if is_granted(purchase_id) then
         logger:info("Purchase already granted, acknowledging", { product_id = product_id, purchase_id = purchase_id })
     else
+        logger:info("Granting RuStore purchase", { product_id = product_id, purchase_id = purchase_id, is_restore = is_restore })
         M.state.granted_purchases[purchase_id] = true
         iap_events.on_purchase_purchased:trigger(make_transaction(product_id, "purchased", purchase))
         saver.save()
@@ -249,10 +257,17 @@ local function on_get_purchases_failure(_, _, value)
 end
 
 local function on_update_acknowledgement_state_success(_, _, purchase_id)
-    if purchase_id and M.state.granted_purchases[purchase_id] then
-        M.state.granted_purchases[purchase_id] = nil
-        saver.save()
+    if not purchase_id then
+        return
     end
+    M.state.granted_purchases[purchase_id] = nil
+    M.state.acknowledged_purchases[purchase_id] = timex.get_time()
+    saver.save()
+end
+
+--- A payment may complete while the game is in the background (bank app, СБП): check again on return
+local function on_game_focus()
+    M:restore()
 end
 
 local function on_update_acknowledgement_state_failure(_, _, value, purchase_id)
@@ -266,6 +281,13 @@ end
 ---Инициализация провайдера
 function M:init()
     saver.bind_save_state("fun.iap.rustore", M.state)
+    M.state.acknowledged_purchases = M.state.acknowledged_purchases or {}
+    local now = timex.get_time()
+    for purchase_id, time in pairs(M.state.acknowledged_purchases) do
+        if now - time > ACKNOWLEDGED_KEEP_SECONDS then
+            M.state.acknowledged_purchases[purchase_id] = nil
+        end
+    end
 
     self.non_consumable_products = target.get_module_parameter("iap", "non_consumable_products") or {}
     self.pending_purchases = {} -- product_id -> true while the payment sheet is open
@@ -284,12 +306,16 @@ function M:init()
     rustorecore.connect("rustore_pay_on_update_acknowledgement_state_success", on_update_acknowledgement_state_success)
     rustorecore.connect("rustore_pay_on_update_acknowledgement_state_failure", on_update_acknowledgement_state_failure)
 
+    events.subscribe(const.EVENTS.GAME_FOCUS, on_game_focus)
+
     -- Purchases paid in a previous session but not granted (the game was closed during the payment)
     self:restore()
 end
 
 ---Финализация (опционально)
-function M:final() end
+function M:final()
+    events.unsubscribe(const.EVENTS.GAME_FOCUS, on_game_focus)
+end
 
 ------------------------------------------------
 --- Catalog
@@ -337,8 +363,8 @@ end
 --- Restore / not delivered purchases
 ------------------------------------------------
 
---- get_purchases returns PAID and CONFIRMED purchases: CONFIRMED consumables that are not acknowledged yet are
---- granted, owned non-consumables are restored. Called on every launch and after a failed purchase.
+--- get_purchases returns PAID and CONFIRMED purchases: CONFIRMED ones that are not acknowledged yet are granted,
+--- delivered non-consumables are restored. Called on launch, on return to the game and after a failed purchase.
 function M:restore()
     if not is_available() then
         return
