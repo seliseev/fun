@@ -87,6 +87,18 @@ local function status_is(status, expected)
     return status == expected or status:sub(-(#expected + 1)) == "." .. expected
 end
 
+--- Цена для кнопок: amountLabel RuStore ("90.00 руб.") без копеек, если цена в целых рублях ("90 руб.")
+---@param label string|nil
+---@param price_in_cents number
+---@return string
+local function format_price(label, price_in_cents)
+    label = label or ""
+    if price_in_cents % 100 ~= 0 then
+        return label
+    end
+    return (label:gsub("(%d)[%.,]00(%D)", "%1%2"):gsub("(%d)[%.,]00$", "%1"))
+end
+
 ---@param product table RuStore Product: productId, title, description, price (kopecks), amountLabel, currency
 ---@return fun.iap.product
 local function convert_to_fun_iap_product(product)
@@ -97,7 +109,7 @@ local function convert_to_fun_iap_product(product)
         description = product.description or "",
         price = price_in_cents / 100,
         price_in_cents = price_in_cents,
-        price_string = product.amountLabel or "",
+        price_string = format_price(product.amountLabel, price_in_cents),
         currency_code = product.currency or "RUB",
     }
 end
