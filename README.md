@@ -51,6 +51,11 @@ saved, then acknowledged; not delivered ones are granted on the next launch.
 with mediation, incl. VK Ads/myTarget); its Google adapter needs `[yandex] app_id_android`. The Yandex Games integration (`fun.modules.yagames`: SDK init,
 cloud saves, pause/resume, language) runs only when the current target has a `"yagames": {}` section
 in `targets.json`.
+In-app updates (`fun/modules/appupdate/`): `"appupdate": { "provider": "rustore" }` checks the store on start and on
+return to the game, the store offers a new version with its own dialog and downloads it; when it is downloaded
+`appupdate.on_update_downloaded` fires and the game asks the player (`take_restart_prompt` once per session) and
+calls `complete_update` (the store installs it and restarts the app). Optional `prompt_cooldown_hours` (24) and
+`check_cooldown_minutes` (60). RuStore needs `extension_rustore_appupdate` (defold-rustore 1.1.0+).
 
 ## Usage
 
