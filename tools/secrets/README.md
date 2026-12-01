@@ -17,7 +17,7 @@
 
 - **Мак** — Связка ключей macOS, запись с именем `<сервис>:<область>`:
   `android-keystore:com.fun.game`, `android-keystore-pass:com.fun.game`, `google-play:com.fun.game`,
-  `rustore:com.fun.game.ru`, `unity-ads:<ID организации>`. Файл (keystore) хранится в base64.
+  `rustore:com.fun.game.ru`, `unity-ads:<ID организации>` (JSON `{keyId, secretKey}`, `ua/README.md`). Файл (keystore) хранится в base64.
 - **CI** — GitHub Secrets, имя = переменная окружения из манифеста.
 - **Резервная копия** — оригиналы в менеджере паролей. Обязательно для keystore: без него не выпустить обновление
   в сторах, где APK подписан этим ключом (RuStore).

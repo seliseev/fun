@@ -6,6 +6,7 @@
 | Папка | Что внутри |
 |---|---|
 | `store/` | материалы для сторов и заливка в Google Play и RuStore — `store/README.md` |
+| `ua/` | закупка трафика: Unity Ads — креативы, паки, кампании — `ua/README.md` |
 | `secrets/` | секреты проекта: правила, Связка ключей, GitHub Secrets — `secrets/README.md` |
 | `skills/` | навыки для Claude Code; ставятся в проект `scripts/fun.sh skills/install` |
 
