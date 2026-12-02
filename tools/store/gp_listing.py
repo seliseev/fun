@@ -250,6 +250,14 @@ def main():
                 errors.append(f"{lang}: {len(shots)} кадров в {os.path.relpath(args.dir, ROOT)}/{folder}, "
                               f"Google Play принимает {MIN_COUNT}-{MAX_COUNT}")
             shots_plan[lang] = shots
+    # «Что нового» уходит со сборкой (CI), но язык страницы без своего текста получит чужой: новый язык страницы
+    # = и файл whatsnew-<язык>. Проверяем все языки страницы, не только --lang
+    whatsnew_dir = os.path.join(os.path.dirname(os.path.abspath(args.listing_dir)), "whatsnew")
+    if os.path.isdir(whatsnew_dir):
+        for lang in all_langs:
+            path = os.path.join(whatsnew_dir, f"whatsnew-{lang}")
+            if not os.path.isfile(path) or not open(path, encoding="utf-8").read().strip():
+                errors.append(f"{lang}: нет «Что нового» {os.path.relpath(path, ROOT)} - у каждого языка страницы свой текст")
     images_plan = {part: os.path.join(args.images_dir, spec["file"])
                    for part, spec in SHARED_IMAGES.items() if part in parts}
     for part, path in images_plan.items():
