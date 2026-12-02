@@ -13,7 +13,7 @@ local logger = log.get_logger("fun.rateus")
 ---@field show_limit number @Max number of times the custom window can be shown
 ---@field cooldown_seconds number @Cooldown time in seconds between showing the custom window
 ---@field cooldown_levels number @Cooldown in levels between showing the custom window
----@field show_after_level number @Show window after this level
+---@field show_after_level number @Show window after this level is completed (current level > show_after_level), like adsservice unlock_after_level
 
 
 --- @class fun.rateus
@@ -89,7 +89,7 @@ function M.can_show_custom()
         return false
     end
 
-    if current_level < M.config.show_after_level then
+    if current_level <= M.config.show_after_level then
         return false
     end
 
