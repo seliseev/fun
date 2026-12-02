@@ -541,8 +541,10 @@ function M.can_show_rewarded(placement_id)
         return false
     end
 
-    --- Если текущий placement_id не nil, значит реклама уже показывается, и мы не можем показать её ещё раз
-    if M.runtime.rewarded.current_placement_id ~= nil then
+    --- Если текущий placement_id не nil и реклама не закрыта, значит она уже показывается, и мы не можем показать её ещё раз.
+    --- Закрытая без награды реклама (игрок закрыл досрочно) оставляет placement_id - награда могла прийти после close,
+    --- но показу следующей она не мешает
+    if M.runtime.rewarded.current_placement_id ~= nil and not M.runtime.rewarded.current_placement_closed then
         logger:debug("Rewarded already showing for placement_id", { placement_id = M.runtime.rewarded.current_placement_id })
         return false
     end
