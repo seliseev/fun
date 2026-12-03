@@ -12,6 +12,7 @@ local known_providers = {
     gameanalytics = require("fun.modules.analytics.gameanalytics"),
     facebook = require("fun.modules.analytics.facebook"),
     firebase = require("fun.modules.analytics.firebase"),
+    tenjin = require("fun.modules.analytics.tenjin"),
     -- Добавь здесь другие провайдеры по мере необходимости
 }
 

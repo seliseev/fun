@@ -82,6 +82,22 @@ local function on_purchase_purchased(transaction, error)
 end
 
 
+--- Отправляет пользовательское событие в Tenjin (до инициализации и без SDK - ничего не делает)
+---@param name string Имя события
+---@param value integer|nil Целое значение события
+function M.send_event(name, value)
+    if not M.runtime.is_initialized then
+        return
+    end
+
+    if value then
+        tenjin.send_event_with_value(name, value)
+    else
+        tenjin.send_event(name)
+    end
+end
+
+
 function M.fun_pre_init()
     M.runtime.is_available = tenjin ~= nil
     if not M.runtime.is_available then
@@ -111,6 +127,7 @@ function M.fun_init()
 	end
 	tenjin.set_app_store(tenjin[app_store])
 	tenjin.connect()
+	M.runtime.is_initialized = true
 
     iap_events.on_purchase_purchased:subscribe(on_purchase_purchased)
     ads_events.on_interstitial_paid:subscribe(on_ad_paid)

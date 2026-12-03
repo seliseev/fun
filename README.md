@@ -59,7 +59,9 @@ calls `complete_update` (the store installs it and restarts the app). Optional `
 
 MMP (`fun.modules.mmp`, Tenjin): `"mmp": { "tenjin": { "api_key": "...", "app_store": "other" } }` — `app_store` is
 `googleplay` (default), `amazon` or `other` (RuStore and other stores; purchases go to Tenjin without a Google Play
-receipt, i.e. unverified). Ad revenue (ILRD) is sent only for AdMob.
+receipt, i.e. unverified). Ad revenue (ILRD) is sent only for AdMob. Game events go to Tenjin through the analytics
+provider `tenjin` (`"analytics": { "tenjin": {} }`, needs `mmp` configured): `analytics.progression_start("level", 12)`
+→ Tenjin event `level_start` with value 12 (`mmp.send_event(name, value)`).
 
 ## Usage
 
