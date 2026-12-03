@@ -1,4 +1,4 @@
---- Провайдер аналитики Tenjin: события прогрессии уходят в Tenjin как пользовательские события.
+--- Провайдер аналитики Tenjin: старт и завершение прогрессии уходят в Tenjin как пользовательские события.
 --- SDK инициализирует модуль mmp (ключ и стор - в target "mmp"), провайдер только отправляет события через него.
 --- Включается ключом "tenjin" в target "analytics".
 
@@ -20,16 +20,30 @@ function M:init(config)
     end
 end
 
+--- Номер уровня как значение события: send_event_with_value принимает только целое, иначе nil (событие без значения)
+---@param level integer|string
+---@return integer|nil
+local function level_value(level)
+    local value = tonumber(level)
+    if value and value == math.floor(value) then
+        return value
+    end
+    return nil
+end
+
 --- Начало прогрессии: "<категория>_start" (для уровней - "level_start") со значением = номер уровня
 ---@param progression_category string
 ---@param level integer|string
 function M:progression_start(progression_category, level)
-    -- send_event_with_value принимает только целое; нечисловой уровень уходит без значения
-    local value = tonumber(level)
-    if value and value ~= math.floor(value) then
-        value = nil
-    end
-    mmp.send_event(progression_category .. "_start", value)
+    mmp.send_event(progression_category .. "_start", level_value(level))
+end
+
+--- Завершение прогрессии: "<категория>_complete" (для уровней - "level_complete") со значением = номер уровня
+---@param progression_category string
+---@param level integer|string
+---@param score number|nil
+function M:progression_complete(progression_category, level, score)
+    mmp.send_event(progression_category .. "_complete", level_value(level))
 end
 
 return M
