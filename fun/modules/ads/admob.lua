@@ -49,7 +49,7 @@ local function admob_callback(self, message_id, message)
             logger:debug("Interstitial AD is opening", { message_id = message_id, message = message })
             ads_events.on_interstitial_start:trigger()
         elseif message.event == admob.EVENT_FAILED_TO_LOAD then
-            logger:error("Interstitial AD failed to load", { message_id = message_id, message = message })
+            logger:warn("Interstitial AD failed to load", { message_id = message_id, message = message })
             ads_events.on_interstitial_failed_to_load:trigger()
         elseif message.event == admob.EVENT_LOADED then
             logger:debug("Interstitial AD loaded", { message_id = message_id, message = message })
@@ -85,7 +85,7 @@ local function admob_callback(self, message_id, message)
             ads_events.on_rewarded_start:trigger()
         
         elseif message.event == admob.EVENT_FAILED_TO_LOAD then
-            logger:error("Rewarded AD failed to load", { message_id = message_id, message = message })
+            logger:warn("Rewarded AD failed to load", { message_id = message_id, message = message })
             ads_events.on_rewarded_failed_to_load:trigger()
         
         elseif message.event == admob.EVENT_LOADED then
@@ -121,7 +121,7 @@ local function admob_callback(self, message_id, message)
             logger:debug("Banner AD is opening", { message_id = message_id, message = message })
             ads_events.on_banner_start:trigger()
         elseif message.event == admob.EVENT_FAILED_TO_LOAD then
-            logger:error("Banner AD failed to load", { message_id = message_id, message = message })
+            logger:warn("Banner AD failed to load", { message_id = message_id, message = message })
             ads_events.on_banner_failed_to_load:trigger()
         elseif message.event == admob.EVENT_CLICKED then
             logger:debug("Banner AD clicked", { message_id = message_id, message = message })

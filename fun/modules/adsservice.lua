@@ -39,7 +39,10 @@ local ACTION_BANNER_LOADED = hash("banner_loaded")
 local ACTION_BANNER_HIDE = hash("banner_hide")
 local ACTION_BANNER_DESTROY = hash("banner_destroy")
 
+--- Повтор неудачной загрузки рекламы: задержка растёт вдвое (10, 20, 40, 60...) до потолка,
+--- после успешной загрузки сбрасывается. Без рекламной сети (DNS-блокировщик) повторы не чаще раза в минуту
 local ADS_RETRY_DELAY = 10 -- секунды
+local ADS_RETRY_DELAY_MAX = 60 -- секунды
 local DAYS_TO_KEEP_SHOW_RECORDS = 30
 
 --- @class fun.adsservice.events.on_interstitial_start: event
@@ -121,15 +124,18 @@ local M = {
         interstitial = {
             current_placement_id = nil,  -- текущий placement_id, для которого показывается реклама
             is_ready = false,            -- флаг, что реклама загружена и готова к показу
+            retry_delay = ADS_RETRY_DELAY, -- задержка следующего повтора загрузки
         },
         rewarded = {
             current_placement_id = nil,  -- текущий placement_id, для которого показывается реклама
             is_ready = false,            -- флаг, что реклама загружена и готова к показу
+            retry_delay = ADS_RETRY_DELAY, -- задержка следующего повтора загрузки
         },
         banner = {
             width = 0,                   -- ширина рекламы
             height = 0,                  -- высота рекламы
             position = nil,              -- позиция рекламы
+            retry_delay = ADS_RETRY_DELAY, -- задержка следующего повтора загрузки
         },
         is_enabled = true,               -- флаг, что реклама включена (используется для дебага)
         is_noads_active = false,         -- флаг, что куплен noads (отключает banner и interstitial)
@@ -279,14 +285,24 @@ end
 --- Interstitial events
 ------------------------------------------------
 
+--- Задержка до следующего повтора загрузки, следующая будет вдвое больше (до ADS_RETRY_DELAY_MAX)
+---@param runtime table M.runtime.interstitial / rewarded / banner
+---@return number
+local function next_retry_delay(runtime)
+    local delay = runtime.retry_delay
+    runtime.retry_delay = math.min(delay * 2, ADS_RETRY_DELAY_MAX)
+    return delay
+end
+
 local function on_ads_interstitial_loaded()
     M.runtime.interstitial.is_ready = true
+    M.runtime.interstitial.retry_delay = ADS_RETRY_DELAY
 end
 
 local function on_ads_interstitial_failed_to_load()
-    --- Если не удалось загрузить рекламу, пробуем еще раз через 2 секунды
+    --- Если не удалось загрузить рекламу, пробуем еще раз с растущей задержкой
     M.runtime.interstitial.is_ready = false
-    timer.delay(ADS_RETRY_DELAY, false, function()
+    timer.delay(next_retry_delay(M.runtime.interstitial), false, function()
         ads.load_interstitial(M.target_config.interstitial.unit_id)
     end)
 end
@@ -327,12 +343,13 @@ end
 
 local function on_ads_rewarded_loaded()
     M.runtime.rewarded.is_ready = true
+    M.runtime.rewarded.retry_delay = ADS_RETRY_DELAY
 end
 
 local function on_ads_rewarded_failed_to_load()
-    --- Если не удалось загрузить рекламу, пробуем еще раз через 2 секунды
+    --- Если не удалось загрузить рекламу, пробуем еще раз с растущей задержкой
     M.runtime.rewarded.is_ready = false
-    timer.delay(ADS_RETRY_DELAY, false, function()
+    timer.delay(next_retry_delay(M.runtime.rewarded), false, function()
         ads.load_rewarded(M.target_config.rewarded.unit_id)
     end)
 end
@@ -401,6 +418,7 @@ end
 
 local function on_ads_banner_loaded(width, height)
     logger:debug("on_ads_banner_loaded", {width = width, height = height})
+    M.runtime.banner.retry_delay = ADS_RETRY_DELAY
     msg.post('.', ACTION_BANNER_LOADED, {width = width, height = height})
 
     if M.is_banner_showing() then
@@ -412,7 +430,7 @@ end
 local function on_ads_banner_failed_to_load()
     --- Если баннер загружается, то пытаемся еще раз загрузить его
     if M.banner_stately.current_state() == STATE_BANNER_LOADING then
-        timer.delay(ADS_RETRY_DELAY, false, function()
+        timer.delay(next_retry_delay(M.runtime.banner), false, function()
             ads.load_banner(M.target_config.banner.unit_id)
         end)
     end
