@@ -22,8 +22,8 @@ local function firebase_callback(self, message_id, message)
         -- firebase is ready to use!
         logger:debug("Firebase initialized")
 
-        -- installation auth token can be used for configuring test devices for A/B tests
-        firebase.get_installation_auth_token()
+        -- installation auth token (для тестовых устройств A/B-тестов) не запрашиваем: не используется,
+        -- а без сети / Firebase на устройстве запрос падает в MSG_ERROR
         -- retrieve Firebase installation ID for example, to create segments of app installs for BiqQuery import,
         -- or toperform testing during Firebase In-App Messaging development,
         -- you can identify and target the correct devices using the corresponding Firebase installation IDs.
