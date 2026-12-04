@@ -35,6 +35,20 @@ local LEVEL_TO_SEVERITY_MAP = {
 }
 
 
+--- itemId resource-события: GameAnalytics отбрасывает событие с пустым itemId, длиннее 64 символов
+--- или с символами кроме A-z 0-9 -_.()!? и пробела. Пустой id заменяется категорией.
+--- Currency и itemType должны быть в [gameanalytics] resource_currencies / resource_item_types игры.
+---@param item_id string|nil
+---@param category string
+---@return string
+local function resource_item_id(item_id, category)
+    if item_id == nil or item_id == "" then
+        item_id = category
+    end
+    return (tostring(item_id):gsub("[^%w%-_%.%(%)!%? ]", "_"):sub(1, 64))
+end
+
+
 --- Инициализация провайдера
 ---@param config table|nil Конфигурация провайдера
 function M:init(config)
@@ -242,7 +256,7 @@ function M:resource_added(resource, amount, source, item_id)
         return
     end
 
-    item_id = item_id or ""
+    item_id = resource_item_id(item_id, source)
     logger:debug("resource_added called", { resource = resource, amount = amount, source = source, item_id = item_id })
 
     gameanalytics.addResourceEvent {
@@ -250,7 +264,7 @@ function M:resource_added(resource, amount, source, item_id)
         currency = resource,
         amount = amount,
         itemType = source,
-        itemId = source
+        itemId = item_id
     }
 end
 
@@ -265,7 +279,7 @@ function M:resource_spent(resource, amount, for_what, item_id)
         logger:warn("gameanalytics extension is not available at this platform")
         return
     end
-    item_id = item_id or ""
+    item_id = resource_item_id(item_id, for_what)
 
     gameanalytics.addResourceEvent {
         flowType = "Sink",
