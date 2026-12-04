@@ -35,6 +35,16 @@ local LEVEL_TO_SEVERITY_MAP = {
 }
 
 
+--- Валюта resource-события: GameAnalytics принимает только A-Z, a-z, а список resource_currencies с одним
+--- недопустимым значением отбрасывает целиком. Остальные символы убираются: wheel_spin -> wheelspin
+--- (в resource_currencies игры объявляется именно так).
+---@param resource string
+---@return string
+local function resource_currency(resource)
+    return (resource:gsub("[^%a]", ""))
+end
+
+
 --- itemId resource-события: GameAnalytics отбрасывает событие с пустым itemId, длиннее 64 символов
 --- или с символами кроме A-z 0-9 -_.()!? и пробела. Пустой id заменяется категорией.
 --- Currency и itemType должны быть в [gameanalytics] resource_currencies / resource_item_types игры.
@@ -261,7 +271,7 @@ function M:resource_added(resource, amount, source, item_id)
 
     gameanalytics.addResourceEvent {
         flowType = "Source",
-        currency = resource,
+        currency = resource_currency(resource),
         amount = amount,
         itemType = source,
         itemId = item_id
@@ -283,7 +293,7 @@ function M:resource_spent(resource, amount, for_what, item_id)
 
     gameanalytics.addResourceEvent {
         flowType = "Sink",
-        currency = resource,
+        currency = resource_currency(resource),
         amount = amount,
         itemType = for_what,
         itemId = item_id

@@ -62,7 +62,7 @@ end
 ---@param token_id string Токен кошелька FUN
 function M.token(tab_id, title, token_id)
 	M.value(tab_id, title, function() return wallet.get(token_id) end, function(value)
-		wallet.set(token_id, value)
+		wallet.set(token_id, value, "cheat", "cheats")
 		wallet.sync_visual(token_id)
 	end)
 end
