@@ -89,8 +89,11 @@ M.on_purchase_restored = event.create()     --[[@as fun.iapservice.events.on_pur
 --- Event callbacks
 --------------------------------------------------
 
-local delay_to_list_products = 1 -- секунд
-local max_delay_to_list_products = 10 -- секунд
+--- Повтор неудачного запроса товаров: задержка растёт вдвое (10, 20, 40, 60...) до потолка,
+--- после успешного запроса сбрасывается. Без Play Billing (страна, нет аккаунта) повторы не чаще раза в минуту
+local LIST_PRODUCTS_RETRY_DELAY = 10 -- секунд
+local LIST_PRODUCTS_RETRY_DELAY_MAX = 60 -- секунд
+local delay_to_list_products = LIST_PRODUCTS_RETRY_DELAY
 
 --- Обработка события завершения запроса списка продуктов
 ---@param success boolean
@@ -98,7 +101,7 @@ local max_delay_to_list_products = 10 -- секунд
 ---@param error table|nil
 local function on_list_products(success, products, error)
     if success then
-        delay_to_list_products = 1
+        delay_to_list_products = LIST_PRODUCTS_RETRY_DELAY
 
         for _, product in ipairs(products) do
             local sku = M.get_sku_for_product_id(product.id)
@@ -115,12 +118,11 @@ local function on_list_products(success, products, error)
         end
         logger:debug("Products loaded", {products = M.runtime.products})
     else
-        logger:error("Failed to load products", {error = error})
+        logger:warn("Failed to load products", {error = error, retry_in = delay_to_list_products})
         timer.delay(delay_to_list_products, false, function (self, handle, time_elapsed)
             iap.list_products(tablex.values(M.runtime.sku_to_product_id))
-            delay_to_list_products = delay_to_list_products + 1
-            delay_to_list_products = math.min(delay_to_list_products, max_delay_to_list_products)
         end)
+        delay_to_list_products = math.min(delay_to_list_products * 2, LIST_PRODUCTS_RETRY_DELAY_MAX)
     end
 end
 

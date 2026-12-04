@@ -99,6 +99,7 @@ function M:list_products(product_ids)
         local chunks = tablex.chunk(product_ids, 20)
         local expected_chunks = #chunks
         local completed_chunks = 0
+        local last_error = nil
         product_list_for_gp = {}
 
         for _, chunk in ipairs(chunks) do
@@ -108,6 +109,8 @@ function M:list_products(product_ids)
 
                 if error == nil and products and #products > 0 then
                     tablex.extend(product_list_for_gp, products)
+                elseif error ~= nil then
+                    last_error = error
                 end
 
                 if completed_chunks == expected_chunks then
@@ -115,7 +118,9 @@ function M:list_products(product_ids)
                         local products_tmp = tablex.map(product_list_for_gp, convert_to_fun_iap_product)
                         iap_events.on_list_products:trigger(true, products_tmp, nil)
                     else
-                        iap_events.on_list_products:trigger(false, {}, { error = "No products from Google Play. Check Play Console/testers/app source." })
+                        -- Ошибка Play Billing как есть (нет биллинга в стране, нет аккаунта Google, нет сети...);
+                        -- без ошибки - Play вернул пустой список: товары не заведены / приложение не из Play
+                        iap_events.on_list_products:trigger(false, {}, last_error or { error = "Empty product list from Google Play. Check Play Console/testers/app source." })
                     end
                 end
             end)
