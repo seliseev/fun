@@ -358,16 +358,22 @@ function M:design_event(name, params, parts, value)
         event_id = event_id .. ":" .. tostring(part)
     end
 
+    -- GameAnalytics принимает в custom fields только строки и числа, boolean отбрасывает с warning
+    local fields = {}
+    for key, param in pairs(params) do
+        fields[key] = type(param) == "boolean" and tostring(param) or param
+    end
+
     local options = {
         eventId = event_id,
-        customFields = json.encode(params),
+        customFields = json.encode(fields),
     }
     if value then
         options.value = value
     end
     gameanalytics.addDesignEvent(options)
 
-    logger:debug("design_event: event posted", { event_id = event_id, params = params, value = value })
+    logger:debug("design_event: event posted", { event_id = event_id, params = fields, value = value })
 end
 
 
