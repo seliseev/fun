@@ -1,5 +1,5 @@
 --- Чит-панель FUN: кнопка CHEATS поверх всех экранов, по нажатию - окно на весь экран с вкладками из fun.cheats.
---- В debug-движке над ней - FPS, график длительности кадров и память (процесс и Lua).
+--- В debug-движке (или с cheats.stats_release) над ней - FPS, график длительности кадров и память (процесс и Lua).
 --- Все ноды создаются кодом. Ввод: объекту панели нужен acquire_input_focus после прокси игры,
 --- тогда панель получает нажатия раньше экранов. Закрытие - кнопка X или действие key_back.
 
@@ -274,7 +274,7 @@ local function update_stats(self, dt)
 		local fps = self.count / self.elapsed
 		self.elapsed, self.count = 0, 0
 		gui.set_text(self.stats_text, string.format("%d FPS\n%.0f MB  Lua %.1f MB", fps + 0.5,
-			profiler.get_memory_usage() / MB, collectgarbage("count") / 1024))
+			(profiler and profiler.get_memory_usage and profiler.get_memory_usage() or 0) / MB, collectgarbage("count") / 1024))
 	end
 end
 
@@ -346,7 +346,7 @@ function init(self)
 	local display_height = sys.get_config_int("display.height", 960)
 	self.inset = (window.get_safe_area().inset_top or 0) * display_height / math.max(1, window_height)
 
-	if sys.get_engine_info().is_debug then
+	if sys.get_engine_info().is_debug or cheats.stats_release then
 		create_stats(self, display_height - self.inset)
 	end
 
