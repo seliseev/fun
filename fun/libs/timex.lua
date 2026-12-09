@@ -114,4 +114,19 @@ function M.is_cooldown_reached(last_time, cooldown)
     return true
 end
 
+--- Format a countdown (time left) the same way on every widget:
+--- more than 24 hours - "1d 17h", more than 1 hour - "HH:MM:SS", 1 hour or less - "MM:SS"
+---@param seconds number Seconds left, negative is treated as 0
+---@param days_format string|nil Format for days and hours (localized), "%dd %dh" by default
+---@return string
+function M.format_countdown(seconds, days_format)
+	seconds = math.max(0, math.floor(seconds))
+	if seconds > 86400 then
+		return string.format(days_format or "%dd %dh", math.floor(seconds / 86400), math.floor(seconds % 86400 / 3600))
+	elseif seconds > 3600 then
+		return string.format("%02d:%02d:%02d", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60), seconds % 60)
+	end
+	return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
 return M
