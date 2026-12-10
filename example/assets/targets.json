@@ -28,7 +28,12 @@
                 "unit_id": "dummy"
             }
         },
-        "analytics": {}
+        "analytics": {
+            "mmp": {}
+        },
+        "mmp": {
+            "provider": "dummy"
+        }
     },
     "googleplay": {
         "iap": {
@@ -67,9 +72,11 @@
                 "custom_dimensions_02": "cohort"
             },
             "facebook": {},
-            "firebase": {}
+            "firebase": {},
+            "mmp": {}
         },
         "mmp": {
+            "provider": "tenjin",
             "tenjin": {
                 "api_key": ""
             }
