@@ -38,7 +38,7 @@ Vibration (`fun.modules.vibrate`) works through the optional
 [seliseev/defold-haptic](https://github.com/seliseev/defold-haptic) extension (iOS, Android, HTML5).
 Without it every vibrate call is a no-op.
 
-Store SDKs (admob, iap, firebase, facebook, gameanalytics, tenjin …) are needed only for
+Store SDKs (admob, iap, firebase, facebook, gameanalytics, tenjin, appmetrica …) are needed only for
 the providers selected by the target.
 
 RuStore (Android): target sections `"iap": { "provider": "rustore", "non_consumable_products": [...] }`
@@ -57,11 +57,37 @@ return to the game, the store offers a new version with its own dialog and downl
 calls `complete_update` (the store installs it and restarts the app). Optional `prompt_cooldown_hours` (24) and
 `check_cooldown_minutes` (60). RuStore needs `extension_rustore_appupdate` (defold-rustore 1.1.0+).
 
-MMP (`fun.modules.mmp`, Tenjin): `"mmp": { "tenjin": { "api_key": "...", "app_store": "other" } }` — `app_store` is
-`googleplay` (default), `amazon` or `other` (RuStore and other stores; purchases go to Tenjin without a Google Play
-receipt, i.e. unverified). Ad revenue (ILRD) is sent only for AdMob. Game events go to Tenjin through the analytics
-provider `tenjin` (`"analytics": { "tenjin": {} }`, needs `mmp` configured): `analytics.progression_start("level", 12)`
-→ Tenjin event `level_start` with value 12, `progression_complete` → `level_complete` (`mmp.send_event(name, value)`).
+MMP (`fun.modules.mmp`): attribution, purchases and ad revenue go to one MMP provider chosen by the target:
+
+```json
+"mmp": {
+    "provider": "appmetrica",
+    "appmetrica": { "api_key": "...", "report_yandex_ad_revenue": false },
+    "tenjin": { "api_key": "...", "app_store": "other" }
+}
+```
+
+- `provider`: `tenjin`, `appmetrica` or `dummy` (logs only). Without `provider`, a `tenjin` key selects Tenjin
+  (configs made before providers keep working). Only the section of the chosen provider is used.
+- The facade subscribes to `iap.events.on_purchase_purchased` and `ads.events.on_{interstitial,rewarded,banner}_paid`
+  itself and passes normalized `fun.mmp.purchase` / `fun.mmp.ad_revenue` to the provider
+  (`fun/modules/mmp/interface.lua`). New provider: implement the interface in `fun/modules/mmp/<name>.lua`
+  and add it to `get_provider_list()` in `fun/modules/mmp.lua`.
+- No SDK on the platform (editor, web, iOS for AppMetrica) → warning in the log, every call is a no-op.
+- `mmp.send_event(name, value, params)` — custom event; `mmp.is_initialized()`, `mmp.get_provider_name()`.
+- Tenjin (extension `tenjin`): `app_store` is `googleplay` (default), `amazon` or `other` (RuStore and other stores;
+  purchases go to Tenjin without a Google Play receipt, i.e. unverified). Ad revenue (ILRD) is sent only for AdMob.
+- AppMetrica (extension `appmetrica` from defold-appmetrica, Android): `api_key`
+  required; optional `logs`, `session_timeout`, `crash_reporting`, `location_tracking`, `data_sending_enabled`,
+  `user_profile_id` are passed to `appmetrica.activate`. Purchases → `report_revenue` (Google Play receipt when
+  present, `OrderID` = transaction id), ad revenue → `report_ad_revenue` (AdMob and other networks). Yandex Mobile Ads
+  revenue is not sent by FUN: Ads SDK reports it to AppMetrica itself ("Sync with Ads SDK" in the AppMetrica
+  console); `"report_yandex_ad_revenue": true` sends it manually if the sync is off — never both, or revenue doubles.
+
+Game events go to the MMP through the analytics provider `mmp` (`"analytics": { "mmp": {} }`, needs `mmp`
+configured; the old name `"tenjin": {}` works the same): `analytics.progression_start("level", 12)` → event
+`level_start` (Tenjin: value 12; AppMetrica: params `{ level = 12 }`), `progression_complete` → `level_complete`.
+No other analytics events go to the MMP.
 
 ## Usage
 
