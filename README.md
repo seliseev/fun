@@ -79,10 +79,12 @@ MMP (`fun.modules.mmp`): attribution, purchases and ad revenue go to one MMP pro
   purchases go to Tenjin without a Google Play receipt, i.e. unverified). Ad revenue (ILRD) is sent only for AdMob.
 - AppMetrica (extension `appmetrica` from [defold-appmetrica](https://github.com/seliseev/defold-appmetrica), Android): `api_key`
   required; optional `logs`, `session_timeout`, `crash_reporting`, `location_tracking`, `data_sending_enabled`,
-  `user_profile_id` are passed to `appmetrica.activate`. Purchases → `report_revenue` (Google Play receipt when
+  `user_profile_id` are passed to `appmetrica.activate` (defold-appmetrica 1.0.1+ returns `false` when activation
+  fails → the provider stays off with an error in the log). Purchases → `report_revenue` (Google Play receipt when
   present, `OrderID` = transaction id), ad revenue → `report_ad_revenue` (AdMob and other networks). Yandex Mobile Ads
   revenue is not sent by FUN: Ads SDK reports it to AppMetrica itself ("Sync with Ads SDK" in the AppMetrica
-  console); `"report_yandex_ad_revenue": true` sends it manually if the sync is off — never both, or revenue doubles.
+  console); `"report_yandex_ad_revenue": true` sends it manually if the sync is off — never both, or revenue doubles. FUN logs this at init
+  (info) while the flag is off; check on a device that Yandex revenue really shows up in AppMetrica.
 
 Game events go to the MMP through the analytics provider `mmp` (`"analytics": { "mmp": {} }`, needs `mmp`
 configured; the old name `"tenjin": {}` works the same): `analytics.progression_start("level", 12)` → event
