@@ -7,12 +7,15 @@ local base_provider = require("fun.modules.analytics.base_provider")
 
 local logger = log.get_logger("fun.analytics")
 
+local mmp_provider = require("fun.modules.analytics.mmp")
+
 -- Известные провайдеры аналитики
 local known_providers = {
     gameanalytics = require("fun.modules.analytics.gameanalytics"),
     facebook = require("fun.modules.analytics.facebook"),
     firebase = require("fun.modules.analytics.firebase"),
-    tenjin = require("fun.modules.analytics.tenjin"),
+    mmp = mmp_provider,
+    tenjin = mmp_provider, -- прежнее имя провайдера mmp
     -- Добавь здесь другие провайдеры по мере необходимости
 }
 
@@ -42,6 +45,14 @@ local function init_provider(provider_name)
     if not provider_class then
         logger:warn("Analytics provider not found: " .. provider_name)
         return
+    end
+
+    -- Один провайдер под двумя именами (mmp и алиас tenjin) - регистрируем один раз, иначе события задвоятся
+    for registered_name, registered_instance in pairs(M.runtime.providers) do
+        if getmetatable(registered_instance).__index == provider_class then
+            logger:warn("Analytics provider already registered under another name", { provider = provider_name, registered = registered_name })
+            return
+        end
     end
 
     -- Получаем конфигурацию провайдера
