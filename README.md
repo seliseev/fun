@@ -77,7 +77,7 @@ MMP (`fun.modules.mmp`): attribution, purchases and ad revenue go to one MMP pro
 - `mmp.send_event(name, value, params)` — custom event; `mmp.is_initialized()`, `mmp.get_provider_name()`.
 - Tenjin (extension `tenjin`): `app_store` is `googleplay` (default), `amazon` or `other` (RuStore and other stores;
   purchases go to Tenjin without a Google Play receipt, i.e. unverified). Ad revenue (ILRD) is sent only for AdMob.
-- AppMetrica (extension `appmetrica` from defold-appmetrica, Android): `api_key`
+- AppMetrica (extension `appmetrica` from [defold-appmetrica](https://github.com/seliseev/defold-appmetrica), Android): `api_key`
   required; optional `logs`, `session_timeout`, `crash_reporting`, `location_tracking`, `data_sending_enabled`,
   `user_profile_id` are passed to `appmetrica.activate`. Purchases → `report_revenue` (Google Play receipt when
   present, `OrderID` = transaction id), ad revenue → `report_ad_revenue` (AdMob and other networks). Yandex Mobile Ads
