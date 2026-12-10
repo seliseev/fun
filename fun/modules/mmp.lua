@@ -29,6 +29,8 @@ local M = {
         provider_name = nil,
         --- @type fun.mmp.provider|nil
         provider = nil,
+        --- SDK провайдера есть на платформе (проверяется в fun_init)
+        is_available = false,
         is_initialized = false,
     }
 }
@@ -53,9 +55,11 @@ local function call_provider(method_name, ...)
         return
     end
 
+    -- Аргументы могут содержать nil (send_event(name, nil, params)): длину берём из select, а не из таблицы
+    local args_count = select("#", ...)
     local args = { ... }
     local ok, error = pcall(function()
-        M.runtime.provider[method_name](unpack(args))
+        M.runtime.provider[method_name](unpack(args, 1, args_count))
     end)
     if not ok then
         logger:error("Error calling MMP provider", { provider = M.runtime.provider_name, method = method_name, error = error })
@@ -184,7 +188,8 @@ function M.fun_init()
         return
     end
 
-    if not provider.is_available() then
+    M.runtime.is_available = provider.is_available()
+    if not M.runtime.is_available then
         logger:warn("MMP provider SDK is not available at this platform", { provider = provider_name })
         return
     end
