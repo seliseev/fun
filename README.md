@@ -115,6 +115,13 @@ No other analytics events go to the MMP.
   `enabled = false` hides both (autotest), `open_offset` moves the CHEATS button, `stats_y` the FPS box (it sits at the left edge and can be dragged).
   Example items: `example/cheats.lua`.
 
+## Tests
+
+`fun/autotest/` — test mode inside the real game (scenario runner, UI driver for monarch screens via a druid
+widget, `expect`, `fake_store`, `analytics_spy`) and a mini unit-test runner (`fun.autotest.unit`). Build and run
+(macOS, sound off, engine window doesn't take focus; Android via adb): `scripts/fun.sh test/run` —
+see [tools/test/README.md](tools/test/README.md).
+
 ## Tools
 
 Command-line tools for game projects (store listing and in-app products upload to Google Play, …) live in

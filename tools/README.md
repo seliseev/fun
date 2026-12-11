@@ -8,12 +8,13 @@
 | `store/` | материалы для сторов и заливка в Google Play и RuStore — `store/README.md` |
 | `ua/` | закупка трафика: Unity Ads — креативы, паки, кампании — `ua/README.md` |
 | `secrets/` | секреты проекта: правила, Связка ключей, GitHub Secrets — `secrets/README.md` |
-| `skills/` | навыки для Claude Code по каждому инструменту (`google-play`, `rustore`, `unity-ads`, `secrets`); ставятся в проект `scripts/fun.sh skills/install` |
+| `test/` | сборка и запуск тестов (unit, тестовый режим, Android) без звука и без кражи фокуса — `test/README.md`; Lua-часть — `fun/autotest/` |
+| `skills/` | навыки для Claude Code по каждому инструменту (`google-play`, `rustore`, `unity-ads`, `secrets`, `tests`); ставятся в проект `scripts/fun.sh skills/install` |
 
 ## Как пользоваться в проекте
 
 1. Скопировать `tools/fun.sh` в проект как `scripts/fun.sh` (без правок, `chmod +x`).
-2. Запускать из проекта: `scripts/fun.sh store/gp_listing`. Обёртка берёт инструменты той версии FUN,
+2. Запускать из проекта: `scripts/fun.sh store/gp_listing`. Инструмент — `<имя>.py` (python3) или `<имя>.sh` (bash). Обёртка берёт инструменты той версии FUN,
    что указана в `game.project`, и кэширует их в `build/fun/<версия>/`.
 3. Документацию этой версии открыть: `"$(scripts/fun.sh --path)/store/README.md"`.
 

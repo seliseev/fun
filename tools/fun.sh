@@ -2,7 +2,7 @@
 # Запуск инструментов FUN (папка tools/) из проекта игры - той версии FUN, что подключена в game.project.
 # Копия этого файла лежит в каждом проекте как scripts/fun.sh (источник - tools/fun.sh в FUN, копировать без правок).
 #
-#   scripts/fun.sh <инструмент> [аргументы]    например: scripts/fun.sh store/gp_listing --apply
+#   scripts/fun.sh <инструмент> [аргументы]    например: scripts/fun.sh store/gp_listing --apply, scripts/fun.sh test/run unit
 #   scripts/fun.sh --path                       папка инструментов этой версии (README, исходники)
 #
 # Версия FUN - зависимость .../seliseev/fun/archive/... в game.project. Архив скачивается один раз
@@ -66,12 +66,15 @@ if [ "$1" = "--path" ]; then
 	exit 0
 fi
 
-SCRIPT="$TOOLS/$1.py"
-if [ ! -f "$SCRIPT" ]; then
-	echo "fun.sh: нет инструмента $1. Есть:" >&2
-	(cd "$TOOLS" && find . -name '*.py' ! -name '*_common.py' | sed 's|^\./||; s|\.py$||' | sort) >&2
-	exit 1
-fi
+# Инструмент - <имя>.py (python3) или <имя>.sh (bash)
+TOOL="$1"
 shift
 cd "$ROOT"
-exec env FUN_PROJECT_ROOT="$ROOT" PYTHONDONTWRITEBYTECODE=1 python3 "$SCRIPT" "$@"
+if [ -f "$TOOLS/$TOOL.py" ]; then
+	exec env FUN_PROJECT_ROOT="$ROOT" PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS/$TOOL.py" "$@"
+elif [ -f "$TOOLS/$TOOL.sh" ]; then
+	exec env FUN_PROJECT_ROOT="$ROOT" bash "$TOOLS/$TOOL.sh" "$@"
+fi
+echo "fun.sh: нет инструмента $TOOL. Есть:" >&2
+(cd "$TOOLS" && find . \( -name '*.py' ! -name '*_common.py' -o -name '*.sh' ! -path './fun.sh' \) | sed -E 's|^\./||; s/\.(py|sh)$//' | sort) >&2
+exit 1
