@@ -8,8 +8,9 @@
 | `store/` | материалы для сторов и заливка в Google Play и RuStore — `store/README.md` |
 | `ua/` | закупка трафика: Unity Ads — креативы, паки, кампании — `ua/README.md` |
 | `secrets/` | секреты проекта: правила, Связка ключей, GitHub Secrets — `secrets/README.md` |
+| `fonts/` | шрифты: склейка перекрывающихся контуров в TTF, PNG глифов из сборки Bob — `fonts/README.md` |
 | `test/` | сборка и запуск тестов (unit, тестовый режим, Android) без звука и без кражи фокуса — `test/README.md`; Lua-часть — `fun/autotest/` |
-| `skills/` | навыки для Claude Code по каждому инструменту (`google-play`, `rustore`, `unity-ads`, `secrets`, `tests`); ставятся в проект `scripts/fun.sh skills/install` |
+| `skills/` | навыки для Claude Code по каждому инструменту (`google-play`, `rustore`, `unity-ads`, `secrets`, `tests`, `fonts`); ставятся в проект `scripts/fun.sh skills/install` |
 
 ## Как пользоваться в проекте
 

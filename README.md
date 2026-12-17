@@ -124,9 +124,9 @@ see [tools/test/README.md](tools/test/README.md).
 
 ## Tools
 
-Command-line tools for game projects (store listing and in-app products upload to Google Play, …) live in
-`tools/`, outside `include_dirs`, so they don't ship with the game. A project runs them through a copy of
-`tools/fun.sh` as `scripts/fun.sh`, at the FUN version pinned in its `game.project`: see [tools/README.md](tools/README.md).
+Command-line tools for game projects (stores, ads, secrets, tests, fonts) live in `tools/`, outside
+`include_dirs`, so they don't ship with the game. A project runs them through a copy of `tools/fun.sh`
+as `scripts/fun.sh`, at the FUN version pinned in its `game.project`: see [tools/README.md](tools/README.md).
 
 ## Example
 
