@@ -331,6 +331,27 @@ function M.get_visual(token_id)
     return get_container():get_visual(token_id)
 end
 
+---Mirror a server wallet (the server owns the money): set every token to the server value.
+---An increase can be shown later (visual_later, e.g. a coin flight); a decrease is shown at once
+---@param server_wallet table<string, number>|nil Token id -> amount from the server
+---@param visual_later boolean|nil Delay the visual update of increases
+---@param reason_category string|nil Default "server"
+---@param reason_id string|nil Default "sync"
+function M.apply_server(server_wallet, visual_later, reason_category, reason_id)
+    if not server_wallet then
+        return
+    end
+    for token_id, amount in pairs(server_wallet) do
+        local current = M.get(token_id, 0)
+        if current ~= amount then
+            M.set(token_id, amount, reason_category or "server", reason_id or "sync", visual_later and amount > current)
+            if amount < current then
+                M.sync_visual(token_id)
+            end
+        end
+    end
+end
+
 ---Get the total accumulated amount of a specific token
 ---@param token_id string Token id
 ---@return number The total amount of tokens ever acquired (regardless of spending)
