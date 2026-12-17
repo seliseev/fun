@@ -1,20 +1,27 @@
 --- FUN Module: lucky_wheel
 --- Ежедневное колесо удачи (README «Lucky wheel»): каждый день 1 бесплатная прокрутка и extra_spins_per_day
---- дополнительных - за rewarded-видео или (конфиг когорты с extra_spin = "iap") за покупку. Первая прокрутка -
---- по бесплатному набору, после нее колесо улучшается до дополнительного набора; на нем выпавший сектор переходит
---- в следующий столбец своих values. В локальную полночь всё сбрасывается. Джекпот - не чаще раза в
---- jackpot_cooldown_hours (конфиг; 0 - без ограничения). Результат выбирается и начисляется до анимации: закрытие игры посреди вращения ничего не теряет.
---- Купленная прокрутка - токен spin_token: тратится только нажатием «Крутить» и всегда играет по платному набору
---- (даже если игрок уже выпал из когорты платящих).
---- Модуль хранит состояние и крутит; окно колеса (в игре) только показывает результат. Когда колесо открыто
---- игроку, решает игра: M.set_unlock_condition (по умолчанию - сразу, если включено в конфиге).
+--- дополнительных - за rewarded-видео или (конфиг с extra_spin = "iap") за покупку. Первая прокрутка - по
+--- бесплатному набору, после нее колесо улучшается до дополнительного набора; на нем выпавший сектор переходит в
+--- следующий столбец своих values. Джекпот - не чаще раза в jackpot_cooldown_hours. Правила - fun.lucky_wheel.core.
+---
+--- Два режима:
+--- - локальный (по умолчанию): конфиг из gamedata (когорты segmentation), состояние в сохранении, сутки до
+---   локальной полуночи, награда - wallet.add. Результат выбирается и начисляется до анимации: закрытие игры
+---   посреди вращения ничего не теряет;
+--- - серверный (M.set_server до инициализации FUN): конфиг, состояние, сутки (UTC) и начисление - на сервере
+---   (fun/lucky_wheel/nakama.lua), модуль шлет RPC и зеркалит кошелек из ответа. Прокрутка асинхронная:
+---   пока ждем ответ, кнопка заблокирована (is_waiting), без сети - STATUS.OFFLINE.
+---
+--- Купленная прокрутка - токен spin_token: тратится только прокруткой и всегда играет по платному набору
+--- (даже если игрок уже выпал из когорты платящих). Модуль хранит состояние и крутит; окно колеса (в игре) только
+--- показывает результат. Когда колесо открыто игроку, решает игра: M.set_unlock_condition.
 ---
 --- gamedata, раздел lucky_wheel:
 ---   placement   - плейсмент rewarded-видео (по умолчанию "lucky_wheel")
 ---   sku         - лот покупки прокрутки, выдает spin_token (по умолчанию "lucky_wheel_spin")
 ---   spin_token  - токен купленной прокрутки (по умолчанию "wheel_spin")
----   iap_config  - id конфига в wheel.configs с платным набором (по умолчанию "iap")
----   wheel       - конфиг по когортам (segmentation): fun.lucky_wheel.config
+---   iap_config  - id конфига в wheel.configs с платным набором (по умолчанию "iap"), локальный режим
+---   wheel       - конфиг по когортам (segmentation): fun.lucky_wheel.config, локальный режим
 
 local log = require("fun.libs.log")
 local event = require("event.event")
@@ -23,6 +30,7 @@ local timex = require("fun.libs.timex")
 local tablex = require("fun.libs.tablex")
 
 local const = require("fun.const")
+local core = require("fun.lucky_wheel.core")
 local saver = require("fun.modules.saver")
 local wallet = require("fun.modules.wallet")
 local gamedata = require("fun.modules.gamedata")
@@ -40,6 +48,12 @@ local SAVE_KEY = "fun.lucky_wheel"
 local REASON_CATEGORY = "lucky_wheel"
 --- Как часто проверять смену суток (секунды)
 local UPDATE_INTERVAL = 1
+--- Серверный режим: купленный токен еще не дошел до сервера - повторить прокрутку раз в столько секунд
+local PAID_RETRY_SEC = 2
+--- ... не дольше стольких секунд (дальше токен ждет нажатия «Крутить»)
+local PAID_RETRY_MAX_SEC = 30
+--- Серверный режим: после неудачной загрузки на новых сутках - повтор не раньше, чем через столько секунд
+local RELOAD_RETRY_SEC = 30
 
 --- Идентификаторы из gamedata (раздел lucky_wheel), по умолчанию
 local DEFAULT_IDS = {
@@ -52,51 +66,19 @@ local DEFAULT_IDS = {
 	iap_config = "iap",
 }
 
----@class fun.lucky_wheel.sector_config
----@field token string Токен награды
----@field weight number Вес выпадения в своем наборе
----@field value integer|nil Награда (бесплатный набор)
----@field values integer[]|nil Награда по столбцам роста (дополнительный набор)
----@field jackpot boolean|nil Сектор джекпота (узкий, сумма скрыта, не чаще раза в jackpot_cooldown_hours)
+---@class fun.lucky_wheel.server_options
+---@field rpc fun(name: string, request: table, callback: fun(response: table|nil, error: table|nil)) RPC игры: error - { message, code }
+---@field rpc_prefix string|nil Префикс RPC, по умолчанию "lucky_wheel" (как в fun/lucky_wheel/nakama.lua)
+---@field on_wallet fun(server_wallet: table, visual_later: boolean)|nil Зеркало кошелька; по умолчанию wallet.apply_server
 
----@class fun.lucky_wheel.config
----@field is_enabled boolean
----@field unlock_after_level integer|nil Порог открытия для условия игры (M.set_unlock_condition); сам модуль его не проверяет
----@field extra_spins_per_day integer Дополнительных прокруток в день
----@field extra_spin string Тип дополнительной прокрутки: M.SPIN.REWARDED / M.SPIN.IAP
----@field jackpot_cooldown_hours number Джекпот не чаще раза в столько часов (0 - без ограничения)
----@field free_sectors fun.lucky_wheel.sector_config[] Бесплатный набор (общий)
----@field extra_sectors fun.lucky_wheel.sector_config[] Дополнительный набор когорты
-
----@class fun.lucky_wheel.sector
----@field token string
----@field amount integer
----@field is_jackpot boolean
-
----@class fun.lucky_wheel.result
----@field sector integer Индекс сектора
----@field token string
----@field amount integer
----@field is_jackpot boolean
----@field spin_type string M.SPIN
----@field spin_number integer Номер прокрутки за день (1..)
-
----@class fun.lucky_wheel.state
----@field day integer Сутки прокруток (YYYYMMDD, локальная дата)
----@field spins_used integer Прокруток за сутки
----@field sector_levels integer[] Столбец роста каждого сектора дополнительного набора
----@field jackpot_time number Когда последний раз выпал джекпот (секунды, timex.get_time; 0 - не выпадал)
+---@class fun.lucky_wheel.state: fun.lucky_wheel.wheel_state
 ---@field autoshow_day integer Сутки последнего автопоказа
 
 ---@class fun.lucky_wheel
 local M = {}
 
 --- Тип прокрутки
-M.SPIN = {
-	FREE = "free",
-	REWARDED = "rewarded",
-	IAP = "iap",
-}
+M.SPIN = core.SPIN
 
 --- Почему крутить нельзя (M.get_spin_status)
 M.STATUS = {
@@ -105,9 +87,11 @@ M.STATUS = {
 	NO_AD = "no_ad",
 	NO_PRICE = "no_price",
 	LOCKED = "locked",
+	--- Серверный режим: нет связи с сервером или состояние еще не загружено
+	OFFLINE = "offline",
 }
 
---- Состояние изменилось (сутки, когорта, прокрутка, токен покупки, сохранение из облака) - перерисовать UI
+--- Состояние изменилось (сутки, когорта, прокрутка, токен покупки, ответ сервера) - перерисовать UI
 M.on_changed = event.create()
 --- Прокрутка выполнена, награда уже в кошельке (визуально позже, если окно открыто): result
 M.on_spin = event.create()
@@ -115,9 +99,10 @@ M.on_spin = event.create()
 M.on_opened = event.create()
 --- Окно закрыто (аналитика): spins - прокруток за это открытие
 M.on_closed = event.create()
---- Крутить нельзя - нет рекламы или цены (аналитика): reason (M.STATUS)
+--- Крутить нельзя - нет рекламы, цены или сервера (аналитика): reason (M.STATUS)
 M.on_unavailable = event.create()
 
+--- Сохранение. В серверном режиме из него используется только autoshow_day
 ---@type fun.lucky_wheel.state
 M.state = {
 	day = 0,
@@ -139,18 +124,36 @@ M.runtime = {
 	--- Ждем именно видео: окно не закрывается (награда пришла бы без показа). Покупка окно не держит:
 	--- отложенная оплата Google Play может прийти через часы, купленный токен дождется нажатия «Крутить»
 	is_waiting_video = false,
+	--- Серверный режим: ждем ответ на прокрутку
+	is_requesting = false,
 	--- Покупка прокрутки нажата в окне: после нее токен сразу тратится на прокрутку
 	is_purchase_requested = false,
+	--- Покупка из окна прошла: крутим, как только токен окажется в кошельке (на сервере - может позже)
+	is_paid_spin_pending = false,
+	paid_pending_sec = 0,
 	--- Следующая прокрутка выпадет на этот сектор (читы, тесты)
 	forced_sector = nil,
 	--- Условие игры, когда колесо открыто игроку (M.set_unlock_condition)
 	---@type (fun(config: fun.lucky_wheel.config): boolean)|nil
 	unlock_condition = nil,
-	--- В gamedata есть раздел lucky_wheel (игра с колесом); без него модуль спит
+	--- В gamedata есть раздел lucky_wheel или задан сервер; иначе модуль спит
 	is_configured = false,
 	--- Идентификаторы (get_id)
 	ids = nil,
 	update_timer = 0,
+	---@type fun.lucky_wheel.server_options|nil
+	server = nil,
+	--- Серверный режим: последнее состояние с сервера
+	remote = {
+		is_loaded = false,
+		is_loading = false,
+		---@type fun.lucky_wheel.config|nil
+		config = nil,
+		---@type fun.lucky_wheel.wheel_state|nil
+		state = nil,
+		--- Время устройства, когда сервер сбросит сутки
+		reset_at = 0,
+	},
 }
 
 ---@type fun.lucky_wheel.config
@@ -165,72 +168,22 @@ local DEFAULT_CONFIG = {
 
 
 --------------------------------------------------
---- Pure functions (unit tests)
+--- Pure functions (unit tests) - fun.lucky_wheel.core
 --------------------------------------------------
 
---- Сектор по весам. Джекпот на перезарядке не выпадает (вес 0)
----@param sectors fun.lucky_wheel.sector_config[]
----@param is_jackpot_blocked boolean
----@param roll number Случайное число [0, 1)
----@return integer|nil
-function M.pick_sector(sectors, is_jackpot_blocked, roll)
-	local total = 0
-	for _, sector in ipairs(sectors) do
-		if not (sector.jackpot and is_jackpot_blocked) then
-			total = total + sector.weight
-		end
-	end
-	if total <= 0 then
-		return nil
-	end
-
-	local point = roll * total
-	local last = nil
-	for index, sector in ipairs(sectors) do
-		if not (sector.jackpot and is_jackpot_blocked) and sector.weight > 0 then
-			last = index
-			point = point - sector.weight
-			if point < 0 then
-				return index
-			end
-		end
-	end
-	return last
-end
-
---- Награда сектора дополнительного набора в его столбце роста (последний столбец - потолок)
----@param sector fun.lucky_wheel.sector_config
----@param level integer Сколько раз сектор уже выпадал (0..)
----@return integer
-function M.get_extra_value(sector, level)
-	return sector.values[math.min(level + 1, #sector.values)]
-end
-
---- Прошла ли перезарядка джекпота
----@param last_time number Когда выпал последний джекпот (секунды; 0 - не выпадал)
----@param now number
----@param cooldown_hours number 0 - без ограничения
----@return boolean
-function M.is_jackpot_ready(last_time, now, cooldown_hours)
-	return cooldown_hours <= 0 or last_time <= 0 or now - last_time >= cooldown_hours * 3600
-end
-
---- Пора ли начинать новые сутки: только если дата выросла (перевод часов назад сброс не дает)
----@param saved_day integer
----@param today integer
----@return boolean
-function M.is_new_day(saved_day, today)
-	return today > saved_day
-end
+M.pick_sector = core.pick_sector
+M.get_extra_value = core.get_extra_value
+M.is_jackpot_ready = core.is_jackpot_ready
+M.is_new_day = core.is_new_day
 
 
 --------------------------------------------------
 --- Private functions
 --------------------------------------------------
 
----@return fun.lucky_wheel.config
-local function get_config()
-	return segmentation.get_module_config(MODULE_NAME, "wheel", DEFAULT_CONFIG)
+---@return boolean
+local function is_server()
+	return M.runtime.server ~= nil
 end
 
 --- Идентификатор из gamedata (раздел lucky_wheel) или DEFAULT_IDS. Читается один раз
@@ -248,11 +201,43 @@ local function get_id(name)
 end
 
 --- Платный набор независимо от когорты: default + конфиг iap_config (как мержит segmentation)
----@return fun.lucky_wheel.sector_config[]
+---@return fun.lucky_wheel.sector_config[]|nil
 local function get_iap_sectors()
-	local wheel = gamedata.get_module_config(MODULE_NAME, {}).wheel
-	local config = tablex.override(wheel.configs[get_id("iap_config")], tablex.deepcopy(wheel.configs.default))
+	local section = gamedata.get_module_config(MODULE_NAME, {}) or {}
+	local wheel = section.wheel
+	if not wheel or not wheel.configs or not wheel.configs[get_id("iap_config")] then
+		return nil
+	end
+	local config = tablex.override(wheel.configs[get_id("iap_config")], tablex.deepcopy(wheel.configs.default or {}))
 	return config.extra_sectors
+end
+
+--- Конфиг игрока: с сервера или когорта из gamedata (+ iap_sectors)
+---@return fun.lucky_wheel.config
+local function get_config()
+	if is_server() then
+		return M.runtime.remote.config or DEFAULT_CONFIG
+	end
+	local config = segmentation.get_module_config(MODULE_NAME, "wheel", DEFAULT_CONFIG)
+	local result = {}
+	for key, value in pairs(config) do
+		result[key] = value
+	end
+	result.iap_sectors = get_iap_sectors()
+	return result
+end
+
+---@return fun.lucky_wheel.wheel_state
+local function get_state()
+	if is_server() then
+		return M.runtime.remote.state or core.new_state()
+	end
+	return M.state
+end
+
+---@return integer
+local function get_paid_spins()
+	return wallet.get(get_id("spin_token"), 0)
 end
 
 local function save_and_notify()
@@ -260,119 +245,189 @@ local function save_and_notify()
 	M.on_changed:trigger()
 end
 
-local function reset_day(today)
-	M.state.day = today
-	M.state.spins_used = 0
-	-- Без дыр: в сохранении (JSON) массив, а не объект со строковыми ключами
-	M.state.sector_levels = {}
-	for index = 1, #get_config().extra_sectors do
-		M.state.sector_levels[index] = 0
+--- Вращение, видео, покупка или ответ сервера: прокрутка относится к суткам, в которые началась
+---@return boolean
+local function is_busy()
+	return M.runtime.is_spinning or M.runtime.is_waiting or M.runtime.is_requesting
+end
+
+---@param server_wallet table|nil
+local function apply_wallet(server_wallet)
+	if not server_wallet then
+		return
+	end
+	local visual_later = M.runtime.is_window_open
+	if M.runtime.server.on_wallet then
+		M.runtime.server.on_wallet(server_wallet, visual_later)
+	else
+		wallet.apply_server(server_wallet, visual_later, REASON_CATEGORY, "sync")
 	end
 end
 
---- Новые сутки: сброс. Не посреди вращения и не пока ждем видео / покупку - прокрутка относится к суткам,
---- в которые началась. Игра без колеса (нет раздела в gamedata) сохранение не трогает
+--- Ответ сервера: { config, state, reset_in, wallet }
+---@param response table
+local function apply_remote(response)
+	local remote = M.runtime.remote
+	remote.config = response.config or remote.config
+	remote.state = response.state or remote.state
+	if remote.state and type(remote.state.sector_levels) ~= "table" then
+		remote.state.sector_levels = {}
+	end
+	remote.reset_at = timex.get_time() + (response.reset_in or 0)
+	remote.is_loaded = remote.config ~= nil and remote.state ~= nil
+	apply_wallet(response.wallet)
+end
+
+---@param name string
+---@return string
+local function rpc_name(name)
+	return (M.runtime.server.rpc_prefix or MODULE_NAME) .. "_" .. name
+end
+
+--- Серверный режим: загрузить состояние (вход, новые сутки, ошибка прокрутки)
+---@param callback fun(is_ok: boolean)|nil
+local function load_remote(callback)
+	local remote = M.runtime.remote
+	if remote.is_loading then
+		if callback then
+			callback(false)
+		end
+		return
+	end
+	remote.is_loading = true
+	M.runtime.server.rpc(rpc_name("state"), {}, function(response)
+		remote.is_loading = false
+		if response then
+			apply_remote(response)
+		end
+		M.on_changed:trigger()
+		if callback then
+			callback(response ~= nil)
+		end
+	end)
+end
+
+--- Новые сутки: локально - сброс по дате; на сервере - перезагрузка, когда прошел reset_in
 local function check_day()
-	if M.runtime.is_spinning or M.runtime.is_waiting or not M.runtime.is_configured then
+	if is_busy() or not M.runtime.is_configured then
+		return
+	end
+	if is_server() then
+		local remote = M.runtime.remote
+		if remote.is_loaded and timex.get_time() >= remote.reset_at then
+			logger:info("New day (server)")
+			-- Без ответа не спрашиваем каждую секунду; ответ выставит настоящий reset_at
+			remote.reset_at = timex.get_time() + RELOAD_RETRY_SEC
+			load_remote()
+		end
 		return
 	end
 	local today = timex.get_date_code()
-	if M.is_new_day(M.state.day, today) then
+	if core.check_day(M.state, get_config(), today) then
 		logger:info("New day", { day = today })
-		reset_day(today)
 		save_and_notify()
 	end
 end
 
---- Джекпот на перезарядке. Часы переведены назад (последний джекпот «в будущем») - перезарядка считается заново
---- от текущего времени, а не до того момента
----@return boolean
-local function is_jackpot_blocked()
-	local now = timex.get_time()
-	if M.state.jackpot_time > now then
-		M.state.jackpot_time = now
-	end
-	return not M.is_jackpot_ready(M.state.jackpot_time, now, get_config().jackpot_cooldown_hours or 0)
+---@param result fun.lucky_wheel.result
+local function finish_spin(result)
+	logger:info("Spin", result)
+	M.on_spin:trigger(result)
+	M.on_changed:trigger()
 end
 
----@return integer
-local function get_level(index)
-	return M.state.sector_levels[index] or 0
-end
-
---- Набор следующей прокрутки
+--- Локальная прокрутка: правила, токен, награда, сохранение - сразу
 ---@param spin_type string
----@return fun.lucky_wheel.sector_config[]
-local function get_spin_sectors(spin_type)
-	if spin_type == M.SPIN.FREE then
-		return get_config().free_sectors
+local function spin_local(spin_type)
+	local forced = M.runtime.forced_sector
+	M.runtime.forced_sector = nil
+	local result, error_code = core.spin(M.state, get_config(), spin_type, get_paid_spins(), timex.get_time(),
+		math.random(), forced)
+	if not result then
+		logger:error("Spin failed", { spin_type = spin_type, error = error_code })
+		M.on_changed:trigger()
+		return
 	end
 	if spin_type == M.SPIN.IAP then
-		return get_iap_sectors()
+		M.runtime.is_paid_spin_pending = false
+		wallet.pay(get_id("spin_token"), 1, REASON_CATEGORY, M.SPIN.IAP)
+		-- Покупка начислила токен с visual_later (окно «Награда» для прокрутки не открывается): видимое - вровень
+		wallet.sync_visual(get_id("spin_token"))
 	end
-	return get_config().extra_sectors
-end
-
----@param spin_type string
----@return fun.lucky_wheel.result|nil
-local function spin(spin_type)
-	local is_free = spin_type == M.SPIN.FREE
-	local sectors = get_spin_sectors(spin_type)
-
-	local index = M.runtime.forced_sector or M.pick_sector(sectors, is_jackpot_blocked(), math.random())
-	M.runtime.forced_sector = nil
-	if not index then
-		logger:error("No sector to pick", { spin_type = spin_type })
-		return nil
-	end
-
-	local sector = sectors[index]
-	local amount = is_free and sector.value or M.get_extra_value(sector, get_level(index))
-	M.state.spins_used = M.state.spins_used + 1
-	if not is_free then
-		M.state.sector_levels[index] = math.min(get_level(index) + 1, #sector.values - 1)
-	end
-	if sector.jackpot then
-		M.state.jackpot_time = timex.get_time()
-	end
-
 	-- Награда сразу в кошельке. В окне счетчик догоняет после остановки колеса, без окна - сразу
-	wallet.add(sector.token, amount, REASON_CATEGORY, spin_type, M.runtime.is_window_open)
+	wallet.add(result.token, result.amount, REASON_CATEGORY, spin_type, M.runtime.is_window_open)
 	saver.save()
 	-- Купленная прокрутка на Yandex: облако сразу (не ждем троттлинга)
 	if spin_type == M.SPIN.IAP then
 		fun_yagames.flush()
 	end
-
-	---@type fun.lucky_wheel.result
-	local result = {
-		sector = index,
-		token = sector.token,
-		amount = amount,
-		is_jackpot = sector.jackpot == true,
-		spin_type = spin_type,
-		spin_number = M.state.spins_used,
-	}
-	logger:info("Spin", result)
-	M.on_spin:trigger(result)
-	M.on_changed:trigger()
-	return result
+	finish_spin(result)
 end
 
---- Купленный токен - на прокрутку (по нажатию «Крутить» или сразу после покупки из окна)
+--- Серверная прокрутка: результат придет в on_spin после ответа
+---@param spin_type string
+local function spin_server(spin_type)
+	local request = { spin_type = spin_type, sector = M.runtime.forced_sector }
+	M.runtime.forced_sector = nil
+	M.runtime.is_requesting = true
+	M.on_changed:trigger()
+	M.runtime.server.rpc(rpc_name("spin"), request, function(response, err)
+		M.runtime.is_requesting = false
+		if response and response.result then
+			if spin_type == M.SPIN.IAP then
+				M.runtime.is_paid_spin_pending = false
+			end
+			apply_remote(response)
+			finish_spin(response.result)
+			return
+		end
+		local message = err and err.message or "offline"
+		logger:warn("Spin failed", { spin_type = spin_type, error = message })
+		-- Купленный токен еще не дошел до сервера: ждем его (on_token_change, повтор в fun_update)
+		if not (spin_type == M.SPIN.IAP and message == core.ERROR.NO_TOKEN) then
+			M.runtime.is_paid_spin_pending = false
+		end
+		if not err or not err.code then
+			M.on_unavailable:trigger(M.STATUS.OFFLINE)
+		end
+		-- Состояние могло разойтись (другие сутки, прокрутка с другого устройства): перечитать
+		load_remote()
+	end)
+end
+
+---@param spin_type string
+local function spin(spin_type)
+	if is_server() then
+		spin_server(spin_type)
+	else
+		spin_local(spin_type)
+	end
+end
+
+--- Купленный токен - на прокрутку (по нажатию «Крутить» или после покупки из окна)
 ---@return boolean
 local function spend_token()
-	if M.runtime.is_spinning or M.get_spins_left() == 0 or not M.is_upgraded() then
+	local state = get_state()
+	if is_busy() or core.get_spins_left(state, get_config()) == 0 or not core.is_upgraded(state) then
 		return false
 	end
-	if wallet.get(get_id("spin_token"), 0) <= 0 then
+	if get_paid_spins() <= 0 then
 		return false
 	end
-	wallet.pay(get_id("spin_token"), 1, REASON_CATEGORY, M.SPIN.IAP)
-	-- Покупка начислила токен с visual_later (окно «Награда» для прокрутки не открывается): видимое - вровень
-	wallet.sync_visual(get_id("spin_token"))
 	spin(M.SPIN.IAP)
 	return true
+end
+
+--- Покупка из окна прошла: крутим, когда токен в кошельке
+local function try_paid_spin()
+	if not M.runtime.is_paid_spin_pending then
+		return
+	end
+	if not M.runtime.is_window_open then
+		M.runtime.is_paid_spin_pending = false
+		return
+	end
+	spend_token()
 end
 
 local function on_rewarded_reward(placement_id)
@@ -381,7 +436,7 @@ local function on_rewarded_reward(placement_id)
 	end
 	M.runtime.is_waiting = false
 	M.runtime.is_waiting_video = false
-	if M.get_spins_left() == 0 then
+	if core.get_spins_left(get_state(), get_config()) == 0 then
 		logger:warn("Rewarded reward without spins left")
 		M.on_changed:trigger()
 		return
@@ -420,10 +475,12 @@ local function on_purchase_end(success, lot)
 	local is_requested = M.runtime.is_purchase_requested
 	M.runtime.is_purchase_requested = false
 	M.runtime.is_waiting = false
-	-- Покупка нажата в окне и прошла - сразу крутим; иначе (восстановлена при старте, подтвердилась позже)
-	-- токен ждет нажатия «Крутить»
+	-- Покупка нажата в окне и прошла - крутим, как только токен в кошельке; иначе (восстановлена при старте,
+	-- подтвердилась позже) токен ждет нажатия «Крутить»
 	if success and is_requested and M.runtime.is_window_open then
-		spend_token()
+		M.runtime.is_paid_spin_pending = true
+		M.runtime.paid_pending_sec = 0
+		try_paid_spin()
 	end
 	check_day()
 	M.on_changed:trigger()
@@ -440,6 +497,7 @@ end
 
 local function on_token_change(token_id)
 	if token_id == get_id("spin_token") then
+		try_paid_spin()
 		M.on_changed:trigger()
 	end
 end
@@ -454,10 +512,44 @@ local function on_state_loaded()
 	M.on_changed:trigger()
 end
 
+--- Серверный режим: пока покупка из окна ждет токен на сервере - повторяем прокрутку
+---@param dt number
+local function update_paid_pending(dt)
+	if not M.runtime.is_paid_spin_pending or is_busy() then
+		return
+	end
+	M.runtime.paid_pending_sec = M.runtime.paid_pending_sec + dt
+	if M.runtime.paid_pending_sec > PAID_RETRY_MAX_SEC then
+		M.runtime.is_paid_spin_pending = false
+		M.on_changed:trigger()
+	elseif math.floor(M.runtime.paid_pending_sec) % PAID_RETRY_SEC == 0 then
+		try_paid_spin()
+	end
+end
+
 
 --------------------------------------------------
 --- Public API
 --------------------------------------------------
+
+--- Серверный режим: колесо крутит сервер (fun/lucky_wheel/nakama.lua). Вызывать до инициализации FUN.
+--- Состояние загружает M.refresh() - игра зовет его после входа на сервер
+---@param options fun.lucky_wheel.server_options
+function M.set_server(options)
+	M.runtime.server = options
+end
+
+--- Серверный режим: загрузить состояние с сервера (после входа, при открытии окна). Локально - сразу true
+---@param callback fun(is_ok: boolean)|nil
+function M.refresh(callback)
+	if not is_server() then
+		if callback then
+			callback(true)
+		end
+		return
+	end
+	load_remote(callback)
+end
 
 ---@return fun.lucky_wheel.config
 function M.get_config()
@@ -481,75 +573,56 @@ function M.is_unlocked()
 	return not M.runtime.unlock_condition or M.runtime.unlock_condition(config)
 end
 
+--- Серверный режим: состояние с сервера получено. Локально - всегда
+---@return boolean
+function M.is_loaded()
+	return not is_server() or M.runtime.remote.is_loaded
+end
+
 ---@return integer
 function M.get_spins_total()
-	return 1 + get_config().extra_spins_per_day
+	return core.get_spins_total(get_config())
 end
 
 ---@return integer
 function M.get_spins_used()
-	return math.min(M.state.spins_used, M.get_spins_total())
+	return core.get_spins_used(get_state(), get_config())
 end
 
 ---@return integer
 function M.get_spins_left()
-	return M.get_spins_total() - M.get_spins_used()
+	return core.get_spins_left(get_state(), get_config())
 end
 
 --- Бесплатная прокрутка за сутки еще не сделана
 ---@return boolean
 function M.is_free_available()
-	return M.state.spins_used == 0
+	return core.is_free_available(get_state())
 end
 
 --- Колесо улучшено: бесплатная прокрутка сделана, на колесе дополнительный набор
 ---@return boolean
 function M.is_upgraded()
-	return M.state.spins_used > 0
+	return core.is_upgraded(get_state())
 end
 
 --- Купленных, еще не сыгранных прокруток
 ---@return integer
 function M.get_paid_spins()
-	return wallet.get(get_id("spin_token"), 0)
+	return get_paid_spins()
 end
 
 --- Тип следующей прокрутки: бесплатная, купленный токен (в любой когорте), иначе - по когорте
 ---@return string M.SPIN
 function M.get_next_spin_type()
-	if M.is_free_available() then
-		return M.SPIN.FREE
-	end
-	if M.get_paid_spins() > 0 then
-		return M.SPIN.IAP
-	end
-	return get_config().extra_spin
+	return core.get_spin_type(get_state(), get_config(), get_paid_spins())
 end
 
 --- Сектора колеса в текущем состоянии: бесплатный набор или набор следующей прокрутки с ростом
 ---@param is_upgraded boolean|nil По умолчанию - текущее состояние
 ---@return fun.lucky_wheel.sector[]
 function M.get_sectors(is_upgraded)
-	if is_upgraded == nil then
-		is_upgraded = M.is_upgraded()
-	end
-	local result = {}
-	if not is_upgraded then
-		for _, sector in ipairs(get_config().free_sectors) do
-			table.insert(result, { token = sector.token, amount = sector.value, is_jackpot = sector.jackpot == true })
-		end
-		return result
-	end
-	local spin_type = M.get_next_spin_type()
-	local sectors = get_spin_sectors(spin_type == M.SPIN.FREE and get_config().extra_spin or spin_type)
-	for index, sector in ipairs(sectors) do
-		table.insert(result, {
-			token = sector.token,
-			amount = M.get_extra_value(sector, get_level(index)),
-			is_jackpot = sector.jackpot == true,
-		})
-	end
-	return result
+	return core.get_sectors(get_state(), get_config(), get_paid_spins(), is_upgraded)
 end
 
 --- Лот покупки прокрутки
@@ -580,6 +653,9 @@ end
 --- Можно ли крутить сейчас
 ---@return string M.STATUS
 function M.get_spin_status()
+	if not M.is_loaded() then
+		return M.STATUS.OFFLINE
+	end
 	if not M.is_unlocked() then
 		return M.STATUS.LOCKED
 	end
@@ -588,7 +664,7 @@ function M.get_spin_status()
 	end
 	local spin_type = M.get_next_spin_type()
 	-- Пока идет видео, adsservice отвечает «уже показывается»: это не «нет видео» (кнопку блокирует ожидание)
-	if spin_type == M.SPIN.FREE or M.get_paid_spins() > 0 or M.runtime.is_waiting then
+	if spin_type == M.SPIN.FREE or get_paid_spins() > 0 or is_busy() then
 		return M.STATUS.READY
 	end
 	if spin_type == M.SPIN.IAP then
@@ -600,11 +676,11 @@ function M.get_spin_status()
 	return M.STATUS.NO_AD
 end
 
---- Нажата «Крутить»: бесплатная прокрутка и купленный токен - сразу; видео и покупка - запуск,
---- результат придет в on_spin
+--- Нажата «Крутить»: бесплатная прокрутка и купленный токен - сразу (на сервере - по ответу); видео и
+--- покупка - запуск, результат придет в on_spin
 function M.request_spin()
 	check_day()
-	if M.get_spin_status() ~= M.STATUS.READY or M.runtime.is_waiting or M.runtime.is_spinning then
+	if M.get_spin_status() ~= M.STATUS.READY or is_busy() then
 		return
 	end
 
@@ -633,10 +709,10 @@ function M.request_spin()
 	end
 end
 
---- Ждем награду за видео / покупку (кнопка заблокирована)
+--- Ждем награду за видео / покупку / ответ сервера (кнопка заблокирована)
 ---@return boolean
 function M.is_waiting()
-	return M.runtime.is_waiting
+	return M.runtime.is_waiting or M.runtime.is_requesting or M.runtime.is_paid_spin_pending
 end
 
 --- Ждем награду за видео (окно не закрывается)
@@ -651,9 +727,12 @@ function M.notify_unavailable(reason)
 	M.on_unavailable:trigger(reason)
 end
 
---- Секунд до сброса в полночь
+--- Секунд до сброса суток (локально - до полуночи устройства, на сервере - до границы суток сервера)
 ---@return integer
 function M.get_seconds_to_reset()
+	if is_server() then
+		return math.max(0, math.ceil(M.runtime.remote.reset_at - timex.get_time()))
+	end
 	return timex.get_seconds_until_new_day()
 end
 
@@ -661,13 +740,14 @@ end
 ---@return boolean
 function M.take_autoshow()
 	check_day()
-	if not M.runtime.is_autoshow_enabled or not M.is_unlocked() or not M.is_free_available() then
+	if not M.runtime.is_autoshow_enabled or not M.is_loaded() or not M.is_unlocked() or not M.is_free_available() then
 		return false
 	end
-	if M.state.autoshow_day == M.state.day then
+	local day = get_state().day
+	if M.state.autoshow_day == day then
 		return false
 	end
-	M.state.autoshow_day = M.state.day
+	M.state.autoshow_day = day
 	saver.save()
 	return true
 end
@@ -687,6 +767,7 @@ function M.set_window_open(is_open, source, spins)
 		M.on_opened:trigger(source)
 	else
 		M.runtime.is_purchase_requested = false
+		M.runtime.is_paid_spin_pending = false
 		M.on_closed:trigger(spins or 0)
 		check_day()
 	end
@@ -707,18 +788,36 @@ function M.set_autoshow_enabled(is_enabled)
 	M.runtime.is_autoshow_enabled = is_enabled
 end
 
---- Следующая прокрутка выпадет на сектор (читы, тесты)
+--- Следующая прокрутка выпадет на сектор (читы, тесты; сервер принимает только в dev)
 ---@param index integer|nil
 function M.force_next_sector(index)
 	M.runtime.forced_sector = index
 end
 
---- Сбросить сутки (читы, тесты): бесплатная прокрутка снова доступна, автопоказ и джекпот тоже
-function M.reset_day()
-	reset_day(timex.get_date_code())
+--- Сбросить сутки (читы, тесты): бесплатная прокрутка снова доступна, автопоказ и джекпот тоже.
+--- На сервере - RPC <prefix>_reset (только dev)
+---@param callback fun(is_ok: boolean)|nil
+function M.reset_day(callback)
 	M.state.autoshow_day = 0
+	if is_server() then
+		saver.save()
+		M.runtime.server.rpc(rpc_name("reset"), {}, function(response)
+			if response then
+				apply_remote(response)
+			end
+			M.on_changed:trigger()
+			if callback then
+				callback(response ~= nil)
+			end
+		end)
+		return
+	end
+	core.reset_day(M.state, get_config(), timex.get_date_code())
 	M.state.jackpot_time = 0
 	save_and_notify()
+	if callback then
+		callback(true)
+	end
 end
 
 
@@ -727,7 +826,7 @@ end
 --------------------------------------------------
 
 function M.fun_init()
-	M.runtime.is_configured = gamedata.get_module_config(MODULE_NAME, nil) ~= nil
+	M.runtime.is_configured = is_server() or gamedata.get_module_config(MODULE_NAME, nil) ~= nil
 	saver.bind_save_state(SAVE_KEY, M.state)
 	saver.on_state_loaded:subscribe(on_state_loaded)
 	wallet.on_change:subscribe(on_token_change)
@@ -750,8 +849,10 @@ function M.fun_update(dt)
 	if M.runtime.update_timer < UPDATE_INTERVAL then
 		return
 	end
+	local elapsed = M.runtime.update_timer
 	M.runtime.update_timer = 0
 	check_day()
+	update_paid_pending(elapsed)
 end
 
 
