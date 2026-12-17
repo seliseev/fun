@@ -1,7 +1,7 @@
 # FUN
 
 In-house framework for Defold games: module lifecycle, save, wallet/tokens, gamedata,
-targets, localization, ads, IAP, no-ads, analytics, MMP, sound, rate us, segmentation,
+targets, localization, ads, IAP, no-ads, analytics, MMP, sound, rate us, segmentation, lucky wheel,
 Yandex Games integration.
 
 ## Installation
@@ -114,6 +114,41 @@ No other analytics events go to the MMP.
   `events(tab, list)`. Tab `general` with RESET PROGRESS (keeps `keep_keys`) is always there;
   `enabled = false` hides both (autotest), `open_offset` moves the CHEATS button, `stats_y` the FPS box (it sits at the left edge and can be dragged).
   Example items: `example/cheats.lua`.
+
+### Lucky wheel
+
+`fun.modules.lucky_wheel` is the business logic of a daily wheel of fortune; the game draws the window and the button.
+
+- A day (local midnight) gives 1 free spin and `extra_spins_per_day` extra spins: for a rewarded video or, in a cohort
+  config with `extra_spin: "iap"`, for a purchase. The free spin plays `free_sectors` (`{ token, weight, value }`);
+  after it the wheel is "upgraded" to `extra_sectors` (`{ token, weight, values[] }`, same order). On the upgraded
+  wheel the sector that fell moves to the next column of its `values` (the last column is the cap); `sector_levels`
+  are kept when the cohort changes. Everything resets at midnight; the date has to grow (moving the clock back gives
+  no reset). A spin belongs to the day it started in: the reset waits for the spin animation, a video or a purchase.
+- Sectors are picked by `weight` within their set. A `jackpot: true` sector falls at most once per
+  `jackpot_cooldown_hours` (config, default 24, `0` = no limit; its weight is 0 meanwhile). The cooldown is real time,
+  not the wheel's day; if the clock is moved back before the last jackpot, the cooldown restarts from the new time.
+- The result is picked and granted before the animation (`wallet.add`, reason `lucky_wheel:<spin type>`, saved,
+  `fun_yagames.flush()` after a paid spin) — closing the game mid-spin loses nothing.
+- A paid spin is the token `spin_token` given by the lot `sku`: the purchase (also deferred or restored) only grants
+  the token, a spin spends it, always on the `iap_config` set, even if the player has left the paying cohort. A
+  purchase made from the open window spins at once; otherwise the token waits for the next «Spin».
+- Config: gamedata section `lucky_wheel` — `wheel` with `configs` + `cohorts` (segmentation, like `levelchest`;
+  config fields `is_enabled`, `extra_spins_per_day`, `extra_spin`, `jackpot_cooldown_hours`, `free_sectors`,
+  `extra_sectors`), optional ids
+  `placement` (`lucky_wheel`), `sku` (`lucky_wheel_spin`), `spin_token` (`wheel_spin`), `iap_config` (`iap`). The game
+  adds the rewarded placement, the token, the lot and the store product. Without the section the module does nothing.
+- When the wheel opens for the player is up to the game: `lucky_wheel.set_unlock_condition(function(config) ... end)`
+  before FUN init (any extra config field, e.g. `unlock_after_level`, is passed through). Without it the wheel is
+  open as soon as `is_enabled`.
+- API for the window: `get_sectors()`, `get_spin_status()` (`STATUS`: ready / done / no_ad / no_price / locked),
+  `get_next_spin_type()` (`SPIN`: free / rewarded / iap), `request_spin()`, `get_spins_used/left/total()`,
+  `get_paid_spins()`, `get_product()`, `is_waiting()` / `is_waiting_video()` (the window must not close while a video
+  is shown), `set_window_open(is_open, source, spins)`, `set_spinning(bool)`, `take_autoshow()` (once a day while the
+  free spin is unused), `get_seconds_to_reset()`. Events: `on_changed` (redraw), `on_spin(result)`, `on_opened`,
+  `on_closed`, `on_unavailable` (for the game's analytics). Cheats/tests: `reset_day()`, `force_next_sector(index)`,
+  `set_autoshow_enabled(bool)`; pure functions `pick_sector`, `get_extra_value`, `is_jackpot_ready`, `is_new_day`.
+- Save section `fun.lucky_wheel`: `day`, `spins_used`, `sector_levels`, `jackpot_time`, `autoshow_day`.
 
 ## Tests
 
