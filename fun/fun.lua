@@ -22,6 +22,7 @@ local ALL_MODULES = {
     {name = "ads", module = require("fun.modules.ads.ads")},
     {name = "adsservice", module = require("fun.modules.adsservice")},
     {name = "noads", module = require("fun.modules.noads")},
+    {name = "lucky_wheel", module = require("fun.modules.lucky_wheel")},
     {name = "vibrate", module = require("fun.modules.vibrate")},
     {name = "sound", module = require("fun.modules.sound")},
     {name = "analytics", module = require("fun.modules.analytics.analytics")},
