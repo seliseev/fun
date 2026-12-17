@@ -151,10 +151,12 @@ Two modes:
   `fun/lucky_wheel`, written only by the server), counts days in UTC and in one transaction (`nk.multi_update`) writes
   the state, grants the reward and spends the paid token in the Nakama wallet. Wallet keys are the client token ids
   (`chips` → `chips`), so the client mirrors the wallet with `wallet.apply_server` without game code.
-  - Server: copy `fun/lucky_wheel/core.lua` and `fun/lucky_wheel/nakama.lua` into the Nakama modules keeping the
-    folders (`modules/fun/lucky_wheel/`, Nakama maps subfolders to `require("fun.lucky_wheel.core")`); the archive is
-    at `build/fun/<version>/` after `scripts/fun.sh --path`. In `main.lua`:
-    `require("fun.lucky_wheel.nakama").register({ config = ..., is_dev = ... })` — `config` is a table or
+  - Server: copy `fun/lucky_wheel/core.lua` and `fun/lucky_wheel/nakama.lua` into the Nakama modules, either keeping
+    the folders (`modules/fun/lucky_wheel/`, Nakama maps subfolders to `require("fun.lucky_wheel.core")`) or flat as
+    `fun_lucky_wheel_core.lua` and `fun_lucky_wheel_nakama.lua` (deploys without subfolders); the archive is at
+    `build/fun/<version>/` after `scripts/fun.sh --path`. In `main.lua`:
+    `require("fun.lucky_wheel.nakama").register({ config = ..., is_dev = ... })` (flat: `fun_lucky_wheel_nakama`) —
+    `config` is a table or
     `function(context, user_id)` (cohorts) with the fields above plus `iap_sectors`; optional `rpc_prefix`
     (`lucky_wheel`), `collection`/`key` (`fun`/`lucky_wheel`), `spin_token` (`wheel_spin`), `day_offset_sec`
     (0 = midnight UTC), `on_spin(context, user_id, result)`. RPC: `lucky_wheel_state {}` and

@@ -1,6 +1,7 @@
 --- Колесо удачи на сервере Nakama (README «Lucky wheel», режим с сервером). Не модуль Defold: игра копирует
---- fun/lucky_wheel/core.lua и этот файл в модули Nakama с той же структурой папок
---- (modules/fun/lucky_wheel/*.lua -> require("fun.lucky_wheel.*")) и в main.lua вызывает register.
+--- fun/lucky_wheel/core.lua и этот файл в модули Nakama - с той же структурой папок
+--- (modules/fun/lucky_wheel/*.lua -> require("fun.lucky_wheel.*")) или в одну папку под плоскими именами
+--- fun_lucky_wheel_core.lua и fun_lucky_wheel_nakama.lua (выкладка без подпапок) - и в main.lua вызывает register.
 ---
 --- Сервер - источник правды: выбирает сектор, считает сутки по UTC, хранит состояние игрока
 --- (Storage, пишет только сервер), начисляет награду и тратит купленный токен в кошельке Nakama. Ключ кошелька =
@@ -15,7 +16,11 @@
 --- Ошибка прокрутки - FAILED_PRECONDITION с текстом core.ERROR (done, wrong_type, no_token, disabled, no_sector).
 
 local nk = require("nakama")
-local core = require("fun.lucky_wheel.core")
+-- Структура папок FUN или плоские имена (выкладка без подпапок)
+local has_core, core = pcall(require, "fun.lucky_wheel.core")
+if not has_core then
+	core = require("fun_lucky_wheel_core")
+end
 
 local M = {}
 
