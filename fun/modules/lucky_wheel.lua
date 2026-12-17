@@ -2,8 +2,8 @@
 --- Ежедневное колесо удачи (README «Lucky wheel»): каждый день 1 бесплатная прокрутка и extra_spins_per_day
 --- дополнительных - за rewarded-видео или (конфиг когорты с extra_spin = "iap") за покупку. Первая прокрутка -
 --- по бесплатному набору, после нее колесо улучшается до дополнительного набора; на нем выпавший сектор переходит
---- в следующий столбец своих values. В локальную полночь всё сбрасывается. Джекпот - не больше одного за сутки
---- (жестко в коде). Результат выбирается и начисляется до анимации: закрытие игры посреди вращения ничего не теряет.
+--- в следующий столбец своих values. В локальную полночь всё сбрасывается. Джекпот - не чаще раза в
+--- jackpot_cooldown_hours (конфиг; 0 - без ограничения). Результат выбирается и начисляется до анимации: закрытие игры посреди вращения ничего не теряет.
 --- Купленная прокрутка - токен spin_token: тратится только нажатием «Крутить» и всегда играет по платному набору
 --- (даже если игрок уже выпал из когорты платящих).
 --- Модуль хранит состояние и крутит; окно колеса (в игре) только показывает результат. Когда колесо открыто
@@ -57,13 +57,14 @@ local DEFAULT_IDS = {
 ---@field weight number Вес выпадения в своем наборе
 ---@field value integer|nil Награда (бесплатный набор)
 ---@field values integer[]|nil Награда по столбцам роста (дополнительный набор)
----@field jackpot boolean|nil Сектор джекпота (узкий, сумма скрыта, не больше раза в сутки)
+---@field jackpot boolean|nil Сектор джекпота (узкий, сумма скрыта, не чаще раза в jackpot_cooldown_hours)
 
 ---@class fun.lucky_wheel.config
 ---@field is_enabled boolean
 ---@field unlock_after_level integer|nil Порог открытия для условия игры (M.set_unlock_condition); сам модуль его не проверяет
 ---@field extra_spins_per_day integer Дополнительных прокруток в день
 ---@field extra_spin string Тип дополнительной прокрутки: M.SPIN.REWARDED / M.SPIN.IAP
+---@field jackpot_cooldown_hours number Джекпот не чаще раза в столько часов (0 - без ограничения)
 ---@field free_sectors fun.lucky_wheel.sector_config[] Бесплатный набор (общий)
 ---@field extra_sectors fun.lucky_wheel.sector_config[] Дополнительный набор когорты
 
@@ -84,7 +85,7 @@ local DEFAULT_IDS = {
 ---@field day integer Сутки прокруток (YYYYMMDD, локальная дата)
 ---@field spins_used integer Прокруток за сутки
 ---@field sector_levels integer[] Столбец роста каждого сектора дополнительного набора
----@field jackpot_won boolean Джекпот за сутки уже выпал
+---@field jackpot_time number Когда последний раз выпал джекпот (секунды, timex.get_time; 0 - не выпадал)
 ---@field autoshow_day integer Сутки последнего автопоказа
 
 ---@class fun.lucky_wheel
@@ -122,7 +123,7 @@ M.state = {
 	day = 0,
 	spins_used = 0,
 	sector_levels = {},
-	jackpot_won = false,
+	jackpot_time = 0,
 	autoshow_day = 0,
 }
 
@@ -157,6 +158,7 @@ local DEFAULT_CONFIG = {
 	is_enabled = false,
 	extra_spins_per_day = 5,
 	extra_spin = "rewarded",
+	jackpot_cooldown_hours = 24,
 	free_sectors = {},
 	extra_sectors = {},
 }
@@ -166,15 +168,15 @@ local DEFAULT_CONFIG = {
 --- Pure functions (unit tests)
 --------------------------------------------------
 
---- Сектор по весам. Джекпот после выпадения за сутки не выпадает (вес 0)
+--- Сектор по весам. Джекпот на перезарядке не выпадает (вес 0)
 ---@param sectors fun.lucky_wheel.sector_config[]
----@param is_jackpot_won boolean
+---@param is_jackpot_blocked boolean
 ---@param roll number Случайное число [0, 1)
 ---@return integer|nil
-function M.pick_sector(sectors, is_jackpot_won, roll)
+function M.pick_sector(sectors, is_jackpot_blocked, roll)
 	local total = 0
 	for _, sector in ipairs(sectors) do
-		if not (sector.jackpot and is_jackpot_won) then
+		if not (sector.jackpot and is_jackpot_blocked) then
 			total = total + sector.weight
 		end
 	end
@@ -185,7 +187,7 @@ function M.pick_sector(sectors, is_jackpot_won, roll)
 	local point = roll * total
 	local last = nil
 	for index, sector in ipairs(sectors) do
-		if not (sector.jackpot and is_jackpot_won) and sector.weight > 0 then
+		if not (sector.jackpot and is_jackpot_blocked) and sector.weight > 0 then
 			last = index
 			point = point - sector.weight
 			if point < 0 then
@@ -202,6 +204,15 @@ end
 ---@return integer
 function M.get_extra_value(sector, level)
 	return sector.values[math.min(level + 1, #sector.values)]
+end
+
+--- Прошла ли перезарядка джекпота
+---@param last_time number Когда выпал последний джекпот (секунды; 0 - не выпадал)
+---@param now number
+---@param cooldown_hours number 0 - без ограничения
+---@return boolean
+function M.is_jackpot_ready(last_time, now, cooldown_hours)
+	return cooldown_hours <= 0 or last_time <= 0 or now - last_time >= cooldown_hours * 3600
 end
 
 --- Пора ли начинать новые сутки: только если дата выросла (перевод часов назад сброс не дает)
@@ -257,7 +268,6 @@ local function reset_day(today)
 	for index = 1, #get_config().extra_sectors do
 		M.state.sector_levels[index] = 0
 	end
-	M.state.jackpot_won = false
 end
 
 --- Новые сутки: сброс. Не посреди вращения и не пока ждем видео / покупку - прокрутка относится к суткам,
@@ -272,6 +282,17 @@ local function check_day()
 		reset_day(today)
 		save_and_notify()
 	end
+end
+
+--- Джекпот на перезарядке. Часы переведены назад (последний джекпот «в будущем») - перезарядка считается заново
+--- от текущего времени, а не до того момента
+---@return boolean
+local function is_jackpot_blocked()
+	local now = timex.get_time()
+	if M.state.jackpot_time > now then
+		M.state.jackpot_time = now
+	end
+	return not M.is_jackpot_ready(M.state.jackpot_time, now, get_config().jackpot_cooldown_hours or 0)
 end
 
 ---@return integer
@@ -298,7 +319,7 @@ local function spin(spin_type)
 	local is_free = spin_type == M.SPIN.FREE
 	local sectors = get_spin_sectors(spin_type)
 
-	local index = M.runtime.forced_sector or M.pick_sector(sectors, M.state.jackpot_won, math.random())
+	local index = M.runtime.forced_sector or M.pick_sector(sectors, is_jackpot_blocked(), math.random())
 	M.runtime.forced_sector = nil
 	if not index then
 		logger:error("No sector to pick", { spin_type = spin_type })
@@ -312,7 +333,7 @@ local function spin(spin_type)
 		M.state.sector_levels[index] = math.min(get_level(index) + 1, #sector.values - 1)
 	end
 	if sector.jackpot then
-		M.state.jackpot_won = true
+		M.state.jackpot_time = timex.get_time()
 	end
 
 	-- Награда сразу в кошельке. В окне счетчик догоняет после остановки колеса, без окна - сразу
@@ -692,10 +713,11 @@ function M.force_next_sector(index)
 	M.runtime.forced_sector = index
 end
 
---- Сбросить сутки (читы, тесты): бесплатная прокрутка снова доступна, автопоказ тоже
+--- Сбросить сутки (читы, тесты): бесплатная прокрутка снова доступна, автопоказ и джекпот тоже
 function M.reset_day()
 	reset_day(timex.get_date_code())
 	M.state.autoshow_day = 0
+	M.state.jackpot_time = 0
 	save_and_notify()
 end
 
